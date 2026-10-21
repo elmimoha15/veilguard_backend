@@ -47,7 +47,8 @@ async function ownedScan(token: string) {
   return scanId;
 }
 
-const CSP = 'WEB_CONFIG_MISSING_CONTENT_SECURITY_POLICY';
+// The test site sends no security headers: one grouped "Good to have" finding.
+const CSP = 'WEB_CONFIG_SECURITY_HEADERS';
 
 describe('Mark as false positive', () => {
   it('dismiss: owner only, hides it from the grade, files a report, follows the app to future scans, and can be undone', async () => {
@@ -72,8 +73,8 @@ describe('Mark as false positive', () => {
     expect(r.status).toBe(200);
     const after = await getScan(scanId);
     expect(((await listFindingDocs(scanId)).find((d) => d.id === csp.id)!.finding as any).dismissed).toBe(true);
-    expect(after!.score).toBe(Math.min(100, before!.score! + 6)); // medium/high = 6 points
-    expect(after!.counts!.medium).toBe(before!.counts!.medium - 1);
+    expect(after!.score).toBe(Math.min(100, before!.score! + 2)); // good-to-have = 2 points
+    expect(after!.counts!.goodToHave ?? 0).toBe((before!.counts!.goodToHave ?? 0) - 1);
     expect((after as any).dismissedCount).toBe(1);
 
     // Review queue entry (server-only) with the context needed for a corpus test.
@@ -95,7 +96,7 @@ describe('Mark as false positive', () => {
     const csp2 = (await listFindingDocs(scan2)).find((d) => d.finding.ruleId === CSP)!;
     expect((csp2.finding as any).dismissed).toBe(true);
     expect(s2!.score).toBe(after!.score);
-    expect(s2!.counts!.medium).toBe(after!.counts!.medium);
+    expect(s2!.counts!.goodToHave ?? 0).toBe(after!.counts!.goodToHave ?? 0);
 
     // Another user's scan of the same host is unaffected.
     const scanB = await ownedScan(b.token);

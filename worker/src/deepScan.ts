@@ -2,7 +2,7 @@ import { mkdirSync, cpSync, rmSync, existsSync, readdirSync, statSync, readFileS
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execa } from 'execa';
-import { buildContext, runScan as runEngine, grade, findingId } from 'veilguard-scanner';
+import { buildContext, runScan as runEngine, grade, findingId, SECURITY_HEADERS_RULE_ID } from 'veilguard-scanner';
 import type { Finding, Counts, Grade, PassedCheck } from 'veilguard-scanner';
 import { config } from '../../shared/src/config.js';
 import { decryptJson, encryptJson } from '../../shared/src/crypto.js';
@@ -270,7 +270,20 @@ export async function runDeepEngine(
   const passes: PassedCheck[] = [];
   // Findings the owner marked "not an issue" for this app: stored flagged, never graded.
   const dismissed = await loadDismissedKeys(doc.ownerUid, doc);
+  // Security headers are ONE "Good to have" finding per app. With a live URL
+  // too, the live response is the truth (it's what browsers get, wherever the
+  // headers are set), so the repo-side one is held back and only kept if the
+  // URL couldn't be checked.
+  let heldRepoHeaders: Finding | null = null;
   const onFinding = (f: Finding) => {
+    if (doc.sources?.url && f.ruleId === SECURITY_HEADERS_RULE_ID && f.mode === 'whitebox') {
+      heldRepoHeaders = f;
+      return;
+    }
+    all.push(f);
+    return writeFinding(scanId, f, dismissed);
+  };
+  const writeNow = (f: Finding) => {
     all.push(f);
     return writeFinding(scanId, f, dismissed);
   };
@@ -303,6 +316,7 @@ export async function runDeepEngine(
   if (doc.sources?.url) {
     const urlCtx = await buildContext({ type: 'url', value: doc.sources.url });
     passes.push(...(await runEngine(urlCtx, { skipEngines: true, onFinding, onProgress })).passed);
+    if (heldRepoHeaders && !urlCtx.http?.reachable) await writeNow(heldRepoHeaders);
   }
 
   // Dedupe by stable finding id (a finding could surface from >1 source).
@@ -387,7 +401,8 @@ async function enhanceWithAiFixes(scanId: string, ws: string, findings: Finding[
   const candidates = findings
     // Skip low-confidence ("possible — verify") findings: they don't warrant an
     // expensive tailored fix — they keep the canned fix + the "verify" note.
-    .filter((f) => f.confidence !== 'low' && f.location?.file && (f.fix || f.fixPrompt))
+    // "Good to have" hardening keeps its canned per-host fix too.
+    .filter((f) => f.confidence !== 'low' && !f.goodToHave && f.location?.file && (f.fix || f.fixPrompt))
     .sort((a, b) => (AI_SEV_RANK[b.severity] ?? 0) - (AI_SEV_RANK[a.severity] ?? 0))
     .slice(0, config.aiFixMaxPerScan);
 

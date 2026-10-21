@@ -5,6 +5,7 @@ import { userApps } from '../../shared/src/monitor.js';
 import { canReadFix } from './entitlements.js';
 import { requireAuth, AuthError } from './auth.js';
 import { BRAND, gradeColor } from '../../shared/src/emails/brand.js';
+import { isGoodToHave } from '../../shared/src/goodToHave.js';
 import type { ScanDoc } from '../../shared/src/types.js';
 import type { HttpResult } from './createScan.js';
 
@@ -31,6 +32,8 @@ export interface ScanReportModel {
   counts: { critical: number; high: number; medium: number; low: number };
   date: string;
   findings: ReportFinding[];
+  /** "Good to have" hardening (e.g. security headers): its own section at the end. */
+  goodToHave: ReportFinding[];
   /** Security checks the app passed (positive results) — shown as "What's solid". */
   passed: ReportPass[];
   /** True if some fixes were withheld (Free plan) — the PDF shows an upgrade note. */
@@ -73,6 +76,7 @@ function appKeyOf(s: ScanDoc): { key: string; label: string } {
 export async function buildScanReport(uid: string, scanId: string, scan: ScanDoc): Promise<ScanReportModel> {
   const docs = await listFindingDocs(scanId);
   const findings: ReportFinding[] = [];
+  const goodToHave: ReportFinding[] = [];
   let fixesLocked = false;
   // Sort by severity so the report leads with the worst.
   const rank: Record<string, number> = { critical: 4, high: 3, medium: 2, low: 1, info: 0 };
@@ -92,7 +96,7 @@ export async function buildScanReport(uid: string, scanId: string, scan: ScanDoc
     } else {
       fixesLocked = true;
     }
-    findings.push(rf);
+    (isGoodToHave(finding) ? goodToHave : findings).push(rf);
   }
   return {
     target: targetLabel(scan),
@@ -101,6 +105,7 @@ export async function buildScanReport(uid: string, scanId: string, scan: ScanDoc
     counts: openCount(scan),
     date: scan.finishedAt ?? scan.createdAt,
     findings,
+    goodToHave,
     passed: (scan.passed ?? []).map((p) => ({ title: p.title, detail: p.detail, category: p.category })),
     fixesLocked,
   };
@@ -180,6 +185,18 @@ function fixBlock(doc: PDFKit.PDFDocument, label: string, body: string): void {
   doc.font('Courier').fontSize(9.5).fillColor(BRAND.text).text(body, MARGIN + 12, doc.y, { width: contentWidth(doc) - 12, lineGap: 1.5 });
 }
 
+/** One finding: severity, title, why, where, then its fix + prompt when unlocked. */
+function findingBlock(doc: PDFKit.PDFDocument, f: ReportFinding, i: number): void {
+  ensureSpace(doc, 96);
+  if (i > 0) hairline(doc, 8, 16);
+  doc.font('Helvetica-Bold').fontSize(8.5).fillColor(sevColor(f.severity)).text(f.severity.toUpperCase(), MARGIN, doc.y, { characterSpacing: 0.5 });
+  doc.font('Helvetica-Bold').fontSize(12.5).fillColor(BRAND.ink).text(f.title, MARGIN, doc.y + 2, { width: contentWidth(doc) });
+  if (f.whyItMatters) doc.font('Helvetica').fontSize(10.5).fillColor(BRAND.muted).text(f.whyItMatters, MARGIN, doc.y + 2, { width: contentWidth(doc), lineGap: 1 });
+  if (f.where) doc.font('Helvetica-Oblique').fontSize(9).fillColor(BRAND.label).text(f.where, MARGIN, doc.y + 3, { width: contentWidth(doc) });
+  if (f.fix) fixBlock(doc, 'The fix', f.fix);
+  if (f.fixPrompt) fixBlock(doc, 'Prompt for your AI', f.fixPrompt);
+}
+
 function renderScanPdf(m: ScanReportModel): Promise<Buffer> {
   return pdfToBuffer((doc) => {
     header(doc, `Security report · ${m.target}`);
@@ -196,18 +213,9 @@ function renderScanPdf(m: ScanReportModel): Promise<Buffer> {
     doc.moveDown(0.7);
 
     if (m.findings.length === 0) {
-      doc.font('Helvetica').fontSize(11).fillColor(BRAND.muted).text('No issues found in this scan — nice work.', MARGIN, doc.y);
+      doc.font('Helvetica').fontSize(11).fillColor(BRAND.muted).text(m.goodToHave.length ? 'No urgent issues found in this scan. Nice work.' : 'No issues found in this scan — nice work.', MARGIN, doc.y);
     }
-    m.findings.forEach((f, i) => {
-      ensureSpace(doc, 96);
-      if (i > 0) hairline(doc, 8, 16);
-      doc.font('Helvetica-Bold').fontSize(8.5).fillColor(sevColor(f.severity)).text(f.severity.toUpperCase(), MARGIN, doc.y, { characterSpacing: 0.5 });
-      doc.font('Helvetica-Bold').fontSize(12.5).fillColor(BRAND.ink).text(f.title, MARGIN, doc.y + 2, { width: contentWidth(doc) });
-      if (f.whyItMatters) doc.font('Helvetica').fontSize(10.5).fillColor(BRAND.muted).text(f.whyItMatters, MARGIN, doc.y + 2, { width: contentWidth(doc), lineGap: 1 });
-      if (f.where) doc.font('Helvetica-Oblique').fontSize(9).fillColor(BRAND.label).text(f.where, MARGIN, doc.y + 3, { width: contentWidth(doc) });
-      if (f.fix) fixBlock(doc, 'The fix', f.fix);
-      if (f.fixPrompt) fixBlock(doc, 'Prompt for your AI', f.fixPrompt);
-    });
+    m.findings.forEach((f, i) => findingBlock(doc, f, i));
 
     if (m.passed.length > 0) {
       hairline(doc, 12, 16);
@@ -220,6 +228,15 @@ function renderScanPdf(m: ScanReportModel): Promise<Buffer> {
         if (p.detail) doc.font('Helvetica').fontSize(9.5).fillColor(BRAND.muted).text(p.detail, MARGIN + 12, doc.y + 1, { width: contentWidth(doc) - 12 });
         doc.moveDown(0.4);
       });
+    }
+
+    // Extra hardening goes last, apart from the real issues.
+    if (m.goodToHave.length > 0) {
+      hairline(doc, 12, 16);
+      doc.font('Helvetica-Bold').fontSize(13).fillColor(BRAND.ink).text('Good to have', MARGIN, doc.y);
+      doc.font('Helvetica').fontSize(10.5).fillColor(BRAND.muted).text('Extra hardening. Not urgent, but worth adding.', MARGIN, doc.y + 2, { width: contentWidth(doc) });
+      doc.moveDown(0.7);
+      m.goodToHave.forEach((f, i) => findingBlock(doc, f, i));
     }
 
     if (m.fixesLocked) {

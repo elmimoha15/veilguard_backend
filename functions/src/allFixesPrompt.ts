@@ -1,11 +1,12 @@
 import { getScan, listFindingDocs, readPrivateFix, type PublicFinding } from '../../shared/src/firestore.js';
 import { requireAuth, AuthError } from './auth.js';
+import { isGoodToHave } from '../../shared/src/goodToHave.js';
 import { requirePaid } from './plan-gate.js';
 import type { HttpResult } from './createScan.js';
 
 const SEV_RANK: Record<string, number> = { critical: 4, high: 3, medium: 2, low: 1, info: 0 };
 
-interface FixItem { title: string; severity: string; where?: string; fix?: string; fixPrompt?: string; explanation?: string }
+interface FixItem { title: string; severity: string; where?: string; fix?: string; fixPrompt?: string; explanation?: string; goodToHave?: boolean }
 
 function whereOf(f: PublicFinding): string | undefined {
   const p = f as unknown as { location?: { file?: string; line?: number; url?: string } };
@@ -19,6 +20,8 @@ function composeFallback(items: FixItem[]): string {
     '',
   ];
   items.forEach((it, i) => {
+    // Extra hardening is sorted last; head it so it reads as optional.
+    if (it.goodToHave && !items[i - 1]?.goodToHave) lines.push('Good to have (extra hardening, not urgent):', '');
     lines.push(`${i + 1}. [${it.severity.toUpperCase()}] ${it.title}${it.where ? ` — ${it.where}` : ''}`);
     if (it.explanation) lines.push(`   Why it matters: ${it.explanation}`);
     if (it.fixPrompt) lines.push(`   Do this: ${it.fixPrompt}`);
@@ -60,10 +63,10 @@ export async function handleAllFixesPrompt(scanId: string | undefined, authHeade
     const fix = await readPrivateFix(scanId, id);
     if (!fix || (!fix.fix && !fix.fixPrompt)) continue; // nothing to apply
     const f = finding as unknown as { title?: string; severity?: string };
-    items.push({ title: f.title ?? 'Security issue', severity: f.severity ?? 'info', where: whereOf(finding), fix: fix.fix, fixPrompt: fix.fixPrompt, explanation: fix.explanation });
+    items.push({ title: f.title ?? 'Security issue', severity: f.severity ?? 'info', where: whereOf(finding), fix: fix.fix, fixPrompt: fix.fixPrompt, explanation: fix.explanation, goodToHave: isGoodToHave(finding) });
   }
   if (items.length === 0) return { status: 404, body: { error: 'no fixes available for this scan yet' } };
-  items.sort((a, b) => (SEV_RANK[b.severity] ?? 0) - (SEV_RANK[a.severity] ?? 0));
+  items.sort((a, b) => Number(!!a.goodToHave) - Number(!!b.goodToHave) || (SEV_RANK[b.severity] ?? 0) - (SEV_RANK[a.severity] ?? 0));
 
   // Bundle the already-tailored per-finding fixes deterministically — NO Claude
   // call. Each fix was already Haiku-generated at scan time, so this is instant,

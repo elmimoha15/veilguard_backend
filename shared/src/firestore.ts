@@ -2,6 +2,7 @@ import { initializeApp, getApps } from 'firebase-admin/app';
 import { getFirestore, FieldValue, type Firestore } from 'firebase-admin/firestore';
 import { findingId as engineFindingId } from 'veilguard-scanner';
 import { fpKey } from './fpkey.js';
+import { isGoodToHave } from './goodToHave.js';
 import { config } from './config.js';
 import { makeStaging } from './staging.js';
 import type { Finding, Provider, ScanDoc, ScanProgress, ScanStatus, Target, UserDoc } from './types.js';
@@ -229,7 +230,7 @@ export async function listFindingDocs(scanId: string): Promise<{ id: string; fin
 const SEV_RANK: Record<string, number> = { critical: 4, high: 3, medium: 2, low: 1, info: 0 };
 
 /**
- * The single free "teaser" finding for a scan: the highest-severity finding
+ * The single free "teaser" finding for a scan: the highest-severity real finding
  * (tie-broken by doc id) that actually has a fix. Deterministic + server-side —
  * free users may read this one fix via /findingFix; every other finding is 402.
  * Returns null for a scan with no findings.
@@ -238,8 +239,12 @@ export async function getTeaserFindingId(scanId: string): Promise<string | null>
   const snap = await findingsRef(scanId).get();
   if (snap.empty) return null;
   const sorted = snap.docs
-    .map((d) => ({ id: d.id, sev: String((d.data() as { severity?: string }).severity ?? 'info') }))
-    .sort((a, b) => (SEV_RANK[b.sev] ?? 0) - (SEV_RANK[a.sev] ?? 0) || a.id.localeCompare(b.id));
+    .map((d) => {
+      const f = d.data() as { severity?: string; goodToHave?: boolean; ruleId?: string };
+      return { id: d.id, sev: String(f.severity ?? 'info'), gth: isGoodToHave(f) };
+    })
+    // "Good to have" hardening only gets the teaser when there's nothing else.
+    .sort((a, b) => Number(a.gth) - Number(b.gth) || (SEV_RANK[b.sev] ?? 0) - (SEV_RANK[a.sev] ?? 0) || a.id.localeCompare(b.id));
   for (const f of sorted) {
     const fix = await readPrivateFix(scanId, f.id);
     if (fix && (fix.fix || fix.fixPrompt)) return f.id;

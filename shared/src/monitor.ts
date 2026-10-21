@@ -6,6 +6,7 @@
  * origin:'monitor' that the worker diffs + may alert on when it finishes.
  */
 import { findingId } from 'veilguard-scanner';
+import { isGoodToHave, coreGrade } from './goodToHave.js';
 import {
   getDb,
   getScan,
@@ -240,7 +241,9 @@ export async function recordMonitoringResult(scanId: string): Promise<MonitorEve
     );
 
     // Findings the owner dismissed as false positives never alert or "resolve".
-    const active = (fs: Awaited<ReturnType<typeof listFindings>>) => fs.filter((f) => !(f as { dismissed?: boolean }).dismissed);
+    // "Good to have" hardening (e.g. security headers) never alerts either, and
+    // isn't listed as new/resolved: it isn't a change worth telling anyone about.
+    const active = (fs: Awaited<ReturnType<typeof listFindings>>) => fs.filter((f) => !(f as { dismissed?: boolean }).dismissed && !isGoodToHave(f));
     const current = active(await listFindings(scanId));
     const prevFindings = prev ? active(await listFindings(prev.id)) : [];
     const curByKey = new Map(current.map((f) => [findingId(f as never), f]));
@@ -267,7 +270,10 @@ export async function recordMonitoringResult(scanId: string): Promise<MonitorEve
     const threshold = mon?.severity ?? 'high';
     const emailOn = mon?.emailAlerts !== false;
 
-    const alertable = newFindings.some((f) => meetsThreshold(f.severity, threshold)) || gradeWorse(gradeAfter, gradeBefore);
+    // A grade drop only alerts if the real issues alone got worse (`current` and
+    // `prevFindings` already exclude good-to-have), so headers can't trigger one.
+    const realGradeWorse = gradeWorse(gradeAfter, gradeBefore) && gradeWorse(coreGrade(current), coreGrade(prevFindings));
+    const alertable = newFindings.some((f) => meetsThreshold(f.severity, threshold)) || realGradeWorse;
     const willEmail = !!prev && emailOn && alertable;
 
     const now = new Date().toISOString();

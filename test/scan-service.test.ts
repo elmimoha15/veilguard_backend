@@ -33,7 +33,7 @@ describe('A — create→queue→run→done happy path', () => {
     }
     // Subcollection count matches the graded counts.
     const totalGraded =
-      (doc.counts?.critical ?? 0) + (doc.counts?.high ?? 0) + (doc.counts?.medium ?? 0) + (doc.counts?.low ?? 0) + (doc.counts?.info ?? 0);
+      (doc.counts?.critical ?? 0) + (doc.counts?.high ?? 0) + (doc.counts?.medium ?? 0) + (doc.counts?.low ?? 0) + (doc.counts?.info ?? 0) + (doc.counts?.goodToHave ?? 0);
     expect(findings.length).toBe(totalGraded);
   });
 });
@@ -132,7 +132,7 @@ describe('E — idempotency', () => {
     const doc = await getScan(scanId);
     expect(doc?.status).toBe('done');
     expect(doc?.counts?.critical).toBe(QUICKCART_CRITICAL);
-    expect(findings.length).toBe((doc?.counts?.critical ?? 0) + (doc?.counts?.high ?? 0) + (doc?.counts?.medium ?? 0) + (doc?.counts?.low ?? 0));
+    expect(findings.length).toBe((doc?.counts?.critical ?? 0) + (doc?.counts?.high ?? 0) + (doc?.counts?.medium ?? 0) + (doc?.counts?.low ?? 0) + (doc?.counts?.goodToHave ?? 0));
   });
 });
 
