@@ -241,3 +241,54 @@ export async function probeAnonReadableTables(accessToken: string, projectRef: s
   );
   return leaked;
 }
+
+/**
+ * Launch Check: the structured, read-only view of the `public` schema that the
+ * stranger-access test needs: each table/view, whether RLS is on, whether the
+ * anonymous role holds SELECT, its column NAMES (to judge "looks personal"), and
+ * the policies with their roles. Names only; no row data is ever read here.
+ */
+export async function fetchStrangerSchema(accessToken: string, projectRef: string): Promise<import('./stranger-access.js').SupabaseSchema> {
+  const tables = await runReadOnlyQuery(
+    accessToken,
+    projectRef,
+    `select c.relname as name, c.relrowsecurity as rls, has_table_privilege('anon', c.oid, 'select') as anon_select
+     from pg_class c join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = 'public' and c.relkind in ('r','v','m','p')`,
+  );
+  const columns = await runReadOnlyQuery(
+    accessToken,
+    projectRef,
+    `select table_name, column_name from information_schema.columns where table_schema = 'public'`,
+  );
+  const policies = await runReadOnlyQuery(
+    accessToken,
+    projectRef,
+    `select tablename, lower(cmd) as cmd, roles::text as roles, coalesce(qual,'') as qual from pg_policies where schemaname = 'public'`,
+  );
+  const colsBy = new Map<string, string[]>();
+  for (const c of columns) {
+    const t = String(c.table_name ?? '');
+    if (t) colsBy.set(t, [...(colsBy.get(t) ?? []), String(c.column_name ?? '').toLowerCase()]);
+  }
+  const truthy = (v: unknown) => v === true || v === 't';
+  return {
+    tables: tables
+      .filter((t) => t.name)
+      .map((t) => ({ name: String(t.name).toLowerCase(), columns: colsBy.get(String(t.name)) ?? [], rls: truthy(t.rls), anonCanSelect: truthy(t.anon_select) })),
+    policies: policies.map((p) => ({
+      table: String(p.tablename ?? '').toLowerCase(),
+      cmd: String(p.cmd ?? 'all'),
+      roles: String(p.roles ?? '').replace(/[{}"]/g, '').split(',').map((r) => r.trim().toLowerCase()).filter(Boolean),
+      qual: String(p.qual ?? ''),
+    })),
+  };
+}
+
+/** The project's PUBLIC anon/publishable key (the one every visitor's browser already has). */
+export async function fetchAnonKey(accessToken: string, projectRef: string): Promise<string | null> {
+  const res = await fetch(`${API}/v1/projects/${projectRef}/api-keys`, { headers: { authorization: `Bearer ${accessToken}` } });
+  if (!res.ok) return null;
+  const keys = (await res.json()) as { name?: string; api_key?: string; type?: string }[];
+  return keys.find((k) => k.name === 'anon' || k.type === 'publishable')?.api_key ?? null;
+}
