@@ -70,6 +70,22 @@ export async function createGuardCheckout(uid: string, email: string | undefined
 }
 
 /**
+ * Hosted ONE-TIME checkout for a Launch Check on one app. uid + appId ride on
+ * the metadata so the `order.paid` webhook grants the right app. Nothing is
+ * granted here.
+ */
+export async function createLaunchCheckout(uid: string, email: string | undefined, appId: string, successUrl: string): Promise<string> {
+  const co = await polar().checkouts.create({
+    products: config.launchProductIds,
+    externalCustomerId: uid,
+    ...(email ? { customerEmail: email } : {}),
+    successUrl,
+    metadata: { uid, appId, kind: 'launch' },
+  });
+  return co.url;
+}
+
+/**
  * Create a Polar customer-portal session URL (update payment method). `returnUrl`
  * (our in-app billing page) gives the hosted portal a "back to app" link so the
  * user is never stranded on Polar.

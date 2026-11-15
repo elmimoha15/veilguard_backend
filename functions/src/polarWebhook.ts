@@ -2,6 +2,8 @@ import { Webhook, WebhookVerificationError } from 'standardwebhooks';
 import { config } from '../../shared/src/config.js';
 import { getDb, getUser, setBilling } from '../../shared/src/firestore.js';
 import { sendGuardActivated, sendPaymentFailed, sendSubscriptionCanceled } from '../../shared/src/emails/senders.js';
+import { findApp, grantLaunch, refundLaunch, getLaunch } from '../../shared/src/launch.js';
+import { sendLaunchPaid } from '../../shared/src/emails/senders.js';
 import type { HttpResult } from './createScan.js';
 
 /**
@@ -18,6 +20,62 @@ interface PolarSub {
   customer_id?: string | null;
   customer?: { id?: string; external_id?: string | null; email?: string | null };
   metadata?: Record<string, unknown>;
+}
+
+/** Raw Polar order payload (snake_case). Only the fields we use. */
+interface PolarOrder {
+  id: string;
+  status?: string; // paid | refunded | partially_refunded | pending
+  product_id?: string | null;
+  product?: { id?: string } | null;
+  items?: { product_id?: string | null }[];
+  total_amount?: number;
+  refunded_amount?: number;
+  created_at?: string;
+  customer?: { external_id?: string | null; email?: string | null };
+  metadata?: Record<string, unknown>;
+}
+
+function orderProductIds(o: PolarOrder): string[] {
+  return [o.product_id, o.product?.id, ...(o.items ?? []).map((i) => i.product_id)].filter((x): x is string => !!x);
+}
+
+/**
+ * Launch Check is a ONE-TIME product per app. `order.paid` grants the entitlement
+ * on the app named in the checkout metadata; `order.refunded` (full refund) ends
+ * it. Both are idempotent by order id, on top of the delivery-id dedupe above. A
+ * partial refund is logged and leaves the entitlement in place. This webhook is
+ * the only automated way to grant a Launch Check.
+ */
+async function handleLaunchOrder(type: string, order: PolarOrder | undefined): Promise<HttpResult> {
+  if (!order?.id || !orderProductIds(order).some((id) => config.launchProductIds.includes(id))) {
+    return { status: 200, body: { ignored: `${type}:not-launch-product` } };
+  }
+  const uid = order.customer?.external_id ?? (typeof order.metadata?.uid === 'string' ? order.metadata.uid : undefined);
+  const appId = typeof order.metadata?.appId === 'string' ? order.metadata.appId : undefined;
+  if (!uid || !appId) {
+    console.error(`[polarWebhook] ${type} ${order.id}: missing uid/appId metadata`);
+    return { status: 200, body: { ignored: 'no-uid-or-app' } };
+  }
+
+  if (type === 'order.refunded') {
+    const full = order.status === 'refunded' || (typeof order.total_amount === 'number' && typeof order.refunded_amount === 'number' && order.refunded_amount >= order.total_amount);
+    if (!full) {
+      console.log(`[polarWebhook] partial refund on ${order.id} (${uid}/${appId}); Launch Check kept`);
+      return { status: 200, body: { ignored: 'partial-refund' } };
+    }
+    return { status: 200, body: { ok: true, refund: await refundLaunch(uid, appId, order.id) } };
+  }
+
+  // The app may have been removed after checkout: keep the purchase anyway, so it
+  // applies if the app comes back (and is visible to support).
+  const app = (await findApp(uid, appId)) ?? { id: appId, name: (await getLaunch(uid, appId))?.appName ?? 'your app' };
+  const r = await grantLaunch(uid, app, { source: 'polar', orderId: order.id, purchasedAt: order.created_at });
+  if (r === 'granted') {
+    const to = (await getUser(uid))?.email ?? order.customer?.email ?? undefined;
+    if (to) void sendLaunchPaid({ to, appName: app.name, appId }).catch((e) => console.error('[polarWebhook] launch email:', e));
+  }
+  return { status: 200, body: { ok: true, grant: r } };
 }
 
 /** Normalize Express headers (string | string[]) to the Record<string,string> verify() wants. */
@@ -77,7 +135,12 @@ export async function handlePolarWebhook(rawBody: Buffer, headers: Record<string
     if (!fresh) return { status: 200, body: { deduped: true } };
   }
 
-  // 3) Only subscription.* events move the plan; one-time order.* are ignored.
+  // 3) One-time Launch Check orders grant / refund a per-app entitlement.
+  if (type === 'order.paid' || type === 'order.refunded') {
+    return handleLaunchOrder(type, event.data as unknown as PolarOrder);
+  }
+
+  // 4) Only subscription.* events move the plan; other events are ignored.
   if (!type.startsWith('subscription.')) return { status: 200, body: { ignored: type } };
 
   const sub = event.data;
