@@ -7,7 +7,6 @@ import { firstInstallationRepo } from '../../shared/src/github-app.js';
 import { authorizeUrl, exchangeCodeForToken, firstProject, newPkce, SUPABASE_READONLY_SCOPES } from '../../shared/src/supabase-api.js';
 import type { GitHubSecret, GitHubConnectionMeta, SupabaseSecret, SupabaseConnectionMeta } from '../../shared/src/types.js';
 import { requireAuth, AuthError } from './auth.js';
-import { requirePaid } from './plan-gate.js';
 import type { HttpResult } from './createScan.js';
 
 const STATE_TTL_MS = 10 * 60 * 1000;
@@ -71,10 +70,8 @@ export async function handleConnectBegin(rawBody: unknown, authHeader: string | 
     throw e;
   }
 
-  // Connecting a provider (for deep scans) is a paid feature.
-  if (!(await requirePaid(uid))) {
-    return { status: 402, body: { error: 'Connecting a repo/database is a Pro feature — upgrade to connect.' } };
-  }
+  // Any signed-in user may connect: Launch Check connects BEFORE payment to confirm
+  // we can test the app. Deep scans and fixes stay paid-gated where they run.
 
   const provider = (rawBody as { provider?: string })?.provider;
 

@@ -134,7 +134,7 @@ export async function buildAccountReport(uid: string, now = Date.now()): Promise
 
 /* ── PDF rendering ──────────────────────────────────────────────────────────── */
 
-function pdfToBuffer(build: (doc: PDFKit.PDFDocument) => void): Promise<Buffer> {
+export function pdfToBuffer(build: (doc: PDFKit.PDFDocument) => void): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 50, info: { Title: 'Veilguard Security Report', Author: 'Veilguard' } });
     const chunks: Buffer[] = [];
@@ -145,18 +145,18 @@ function pdfToBuffer(build: (doc: PDFKit.PDFDocument) => void): Promise<Buffer> 
   });
 }
 
-const MARGIN = 50;
-function contentWidth(doc: PDFKit.PDFDocument): number { return doc.page.width - MARGIN * 2; }
+export const MARGIN = 50;
+export function contentWidth(doc: PDFKit.PDFDocument): number { return doc.page.width - MARGIN * 2; }
 
 /** A full-width hairline at the current y (the Veilguard divider), with spacing
  *  before/after so sections read like the app's hairline-separated lists. */
-function hairline(doc: PDFKit.PDFDocument, gapBefore = 10, gapAfter = 14): void {
+export function hairline(doc: PDFKit.PDFDocument, gapBefore = 10, gapAfter = 14): void {
   const y = doc.y + gapBefore;
   doc.save().moveTo(MARGIN, y).lineTo(doc.page.width - MARGIN, y).lineWidth(0.75).strokeColor(BRAND.border).stroke().restore();
   doc.y = y + gapAfter;
 }
 /** Start a new page if there isn't at least `needed` px left before the bottom margin. */
-function ensureSpace(doc: PDFKit.PDFDocument, needed: number): void {
+export function ensureSpace(doc: PDFKit.PDFDocument, needed: number): void {
   if (doc.y + needed > doc.page.height - 55) doc.addPage();
 }
 /** Severity → the app's grade-language colors. */
@@ -167,14 +167,14 @@ function sevColor(sev: string): string {
   return BRAND.label;
 }
 
-function header(doc: PDFKit.PDFDocument, subtitle: string): void {
+export function header(doc: PDFKit.PDFDocument, subtitle: string): void {
   doc.rect(0, 0, doc.page.width, 4).fill(BRAND.yellow);
   doc.fillColor(BRAND.ink).font('Helvetica-Bold').fontSize(19).text('Veilguard', MARGIN, 44);
   doc.font('Helvetica').fontSize(10.5).fillColor(BRAND.muted).text(subtitle, MARGIN, 70, { width: contentWidth(doc) });
   doc.y = Math.max(doc.y, 90);
   hairline(doc, 2, 20);
 }
-function fmtDate(iso: string): string { try { return new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }); } catch { return iso; } }
+export function fmtDate(iso: string): string { try { return new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }); } catch { return iso; } }
 
 /** A labelled fix/prompt block: a small uppercase label + the body in mono,
  *  indented, flowing across page breaks (matches the app's fix presentation). */

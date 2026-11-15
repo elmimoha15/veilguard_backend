@@ -35,6 +35,7 @@ import { handleRunSchedules } from './runSchedules.js';
 import { handleRunMonthlySummary } from './runMonthlySummary.js';
 import { handleScanReport, handleAccountReport } from './scanReport.js';
 import { handleGitHubWebhook } from './githubWebhook.js';
+import { registerLaunchRoutes } from './launch.js';
 import { resolveAuth, requireAuth, AuthError } from './auth.js';
 import { devCors } from './cors.js';
 import { loadEnv } from './loadEnv.js';
@@ -188,6 +189,9 @@ export function createDevServer() {
     const r = await handleListGitHubRepos(req.headers.authorization);
     res.status(r.status).json(r.body);
   });
+  // Launch Check: prepare, consent, checkout, run, recheck, report.
+  registerLaunchRoutes(app, queue);
+
   app.post('/createDeepScan', async (req: Request, res: Response) => {
     const r = await handleCreateDeepScan(req.body, queue, req.headers.authorization);
     res.status(r.status).json(r.body);

@@ -6,11 +6,9 @@ import { revokeToken } from '../../shared/src/supabase-api.js';
 import { uninstallInstallation } from '../../shared/src/github-app.js';
 import type { GitHubSecret, SupabaseSecret, Provider } from '../../shared/src/types.js';
 import { requireAuth, requireFreshAuth, AuthError } from './auth.js';
-import { requirePaid } from './plan-gate.js';
 import type { HttpResult } from './createScan.js';
 
 /** Connections feed deep/white-box scans, so connecting is a paid feature. */
-const PAID_CONNECT_ERROR = { status: 402 as const, body: { error: 'Connecting a repo/database is a Pro feature — upgrade to connect.' } };
 
 /**
  * The MINIMUM read-only permissions we request. This is both a security control
@@ -44,7 +42,8 @@ function repoName(p: string): string {
 /** POST /connectGitHub — read-only, single-repo. MOCK mode points at a fixture. */
 export async function handleConnectGitHub(rawBody: unknown, authHeader: string | undefined): Promise<HttpResult> {
   const r = await withAuth(authHeader, async (uid) => {
-    if (!(await requirePaid(uid))) return PAID_CONNECT_ERROR;
+    // Any signed-in user may connect: Launch Check connects BEFORE payment to confirm
+    // we can test the app. Deep scans and fixes stay paid-gated where they run.
     const body = (rawBody ?? {}) as { repoPath?: string; repo?: string; token?: string };
 
     if (config.mockConnections) {
@@ -73,7 +72,8 @@ export async function handleConnectGitHub(rawBody: unknown, authHeader: string |
  */
 export async function handleConnectSupabase(rawBody: unknown, authHeader: string | undefined): Promise<HttpResult> {
   const r = await withAuth(authHeader, async (uid) => {
-    if (!(await requirePaid(uid))) return PAID_CONNECT_ERROR;
+    // Any signed-in user may connect: Launch Check connects BEFORE payment to confirm
+    // we can test the app. Deep scans and fixes stay paid-gated where they run.
     const body = (rawBody ?? {}) as { policiesPath?: string; projectRef?: string };
 
     if (config.mockConnections) {
