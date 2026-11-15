@@ -215,6 +215,8 @@ export const config = {
   },
   // In MOCK mode the OAuth callback points the connection at this local fixture
   // (broken-RLS .sql) instead of doing a real Supabase Management API round-trip.
+  // The project ref a MOCK Supabase connection reports (local runs can match a test site's URL).
+  get mockSupabaseProjectRef(): string { return process.env.MOCK_SUPABASE_PROJECT_REF || 'mock-project'; },
   get mockSupabasePoliciesPath(): string {
     return process.env.MOCK_SUPABASE_POLICIES_PATH || 'test-fixtures/supabase-broken-rls';
   },

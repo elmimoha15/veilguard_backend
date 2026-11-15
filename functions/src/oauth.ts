@@ -184,7 +184,7 @@ export async function handleSupabaseCallback(query: Record<string, unknown>): Pr
     let projectRef: string, projectName: string | undefined, org: string | undefined, policiesPath: string | undefined;
     if (config.mockConnections) {
       // No real project in mock mode — point the connection at the local fixture.
-      projectRef = 'mock-project';
+      projectRef = config.mockSupabaseProjectRef;
       projectName = 'Mock project';
       policiesPath = resolve(process.cwd(), config.mockSupabasePoliciesPath);
     } else {
