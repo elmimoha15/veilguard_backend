@@ -5,6 +5,7 @@ import { config } from '../config.js';
 import { SecurityAlert, type AlertFinding } from './SecurityAlert.js';
 import { Welcome, VerifyEmail, PasswordReset, Marketing, AccountDeleted, GuardActivated, PaymentFailed, SubscriptionCanceled } from './Transactional.js';
 import { MonthlySummary, type SummaryApp } from './MonthlySummary.js';
+import { VerificationIssues, VerificationLapsed, UpkeepEnding, OwnershipCheckFailed } from './Verification.js';
 
 /** Render a template to BOTH html and plain-text (always send both). */
 export async function renderBoth(el: React.ReactElement): Promise<{ html: string; text: string }> {
@@ -135,5 +136,59 @@ export async function sendMarketing(args: { to: string; subject: string; heading
     to: args.to, subject: args.subject, html, text,
     from: config.marketingFromEmail, replyTo: config.emailReplyTo, listUnsubscribe: unsubscribeUrl,
     tags: [{ name: 'type', value: 'marketing' }],
+  });
+}
+
+/* ---------------------------- Verified (Phase 1) --------------------------- */
+
+const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+
+/** Owner-facing reason a verification lapsed. Plain English, no jargon. */
+function lapseReasonText(appName: string, reason: string | null): string {
+  switch (reason) {
+    case 'blocking': return `A recent test of ${appName} found an issue that needs fixing. Fix it and run a new scan to get verified again.`;
+    case 'stale': return `${appName} has not been tested recently enough. Run a new scan to get verified again.`;
+    case 'upkeep_ended': return `The included badge period for ${appName} has ended. Turn on the Guard plan to keep it live.`;
+    case 'no_ownership': return `We could not confirm you still own the site behind ${appName}. Put your verification proof back to get verified again.`;
+    case 'no_entitlement': return `The verification for ${appName} is no longer active on your account.`;
+    default: return `${appName} no longer meets the checks for verification. Run a new scan to see why.`;
+  }
+}
+
+export async function sendVerificationIssues(args: { to: string; appName: string; graceUntil: string; manageUrl: string }): Promise<void> {
+  const { html, text } = await renderBoth(<VerificationIssues appName={args.appName} changesOn={fmtDate(args.graceUntil)} ctaUrl={args.manageUrl} />);
+  await getEmailTransport().send({
+    to: args.to, subject: `A new issue needs fixing to keep ${args.appName} verified`, html, text,
+    from: config.alertFromEmail, replyTo: config.emailReplyTo, tags: [{ name: 'type', value: 'verification-issues' }],
+    meta: { appName: args.appName, graceUntil: args.graceUntil },
+  });
+}
+
+export async function sendVerificationLapsed(args: { to: string; appName: string; reason: string | null; pageUrl: string; manageUrl: string }): Promise<void> {
+  const { html, text } = await renderBoth(
+    <VerificationLapsed appName={args.appName} reasonText={lapseReasonText(args.appName, args.reason)} ctaUrl={args.manageUrl} pageUrl={args.pageUrl} />,
+  );
+  await getEmailTransport().send({
+    to: args.to, subject: `${args.appName} is not currently verified`, html, text,
+    from: config.alertFromEmail, replyTo: config.emailReplyTo, tags: [{ name: 'type', value: 'verification-lapsed' }],
+    meta: { appName: args.appName, reason: args.reason },
+  });
+}
+
+export async function sendUpkeepEnding(args: { to: string; appName: string; includedUntil: string }): Promise<void> {
+  const { html, text } = await renderBoth(<UpkeepEnding appName={args.appName} endsOn={fmtDate(args.includedUntil)} ctaUrl={`${config.appBaseUrl}/billing`} />);
+  await getEmailTransport().send({
+    to: args.to, subject: `Keep the ${args.appName} badge live`, html, text,
+    from: config.emailFrom, replyTo: config.emailReplyTo, tags: [{ name: 'type', value: 'verification-upkeep' }],
+    meta: { appName: args.appName, includedUntil: args.includedUntil },
+  });
+}
+
+export async function sendOwnershipCheckFailed(args: { to: string; appName: string; subject: string }): Promise<void> {
+  const { html, text } = await renderBoth(<OwnershipCheckFailed appName={args.appName} subject={args.subject} ctaUrl={`${config.appBaseUrl}/apps`} />);
+  await getEmailTransport().send({
+    to: args.to, subject: `We could not confirm you still own ${args.subject}`, html, text,
+    from: config.alertFromEmail, replyTo: config.emailReplyTo, tags: [{ name: 'type', value: 'verification-ownership' }],
+    meta: { appName: args.appName, subject: args.subject },
   });
 }

@@ -32,7 +32,7 @@ async function withUid(
  * Only allow returning to an in-app relative path (open-redirect guard): must
  * start with a single '/', and not '//' (protocol-relative) or contain a scheme.
  */
-function safeNext(next: unknown): string {
+export function safeNext(next: unknown): string {
   if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//') || next.includes('://')) {
     return '/dashboard';
   }

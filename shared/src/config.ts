@@ -126,6 +126,27 @@ export const config = {
   get githubWebhookSecret(): string {
     return process.env.GITHUB_WEBHOOK_SECRET || (this.usingEmulator ? 'dev-emulator-webhook-secret' : '');
   },
+  // --- Verified (pivot Phase 1): public verification page + live badge ---
+  // Polar one-time product(s) for "Verified" ($99 per app). Comma-separated ids.
+  get verifiedProductIds(): string[] {
+    return (process.env.VERIFIED_PRODUCT || '').split(',').map((s) => s.trim()).filter(Boolean);
+  },
+  // Days of badge upkeep included with a Verified purchase. After that the badge
+  // stays live only while the account has a paid (Guard) plan.
+  get verifiedIncludedDays(): number { return num('VERIFIED_INCLUDED_DAYS', 90); },
+  // When a verified app gets a new blocking finding, the PUBLIC page/badge keep the
+  // last tested state for this long (the owner is emailed at once).
+  get verificationGraceHours(): number { return num('VERIFICATION_GRACE_HOURS', 72); },
+  // A lens whose latest successful scan is older than this lapses the verification.
+  get verificationStaleDays(): number { return num('VERIFICATION_STALE_DAYS', 30); },
+  // Warn the owner this many days before the included upkeep period ends.
+  get verificationWarnDays(): number { return num('VERIFICATION_WARN_DAYS', 7); },
+  // Verified apps on a paid plan are re-scanned at least this often by the daily
+  // sweep, even if the owner never turned monitoring on.
+  get verifiedRescanDays(): number { return num('VERIFIED_RESCAN_DAYS', 7); },
+  // Consecutive failed ownership re-checks before the verification lapses.
+  get ownershipMaxFailures(): number { return num('OWNERSHIP_MAX_FAILURES', 2); },
+
   // --- Email alerts (Slice 7) --- when RESEND_API_KEY is set, real alert emails
   // are sent via Resend; otherwise the console transport is used (tests/dev).
   get resendApiKey(): string { return process.env.RESEND_API_KEY || ''; },

@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { config } from '../../shared/src/config.js';
 import type { Queue } from '../../shared/src/queue.js';
 import { listMonitoredApps, dueForSchedule, getMonitorRun, enqueueMonitorScan } from '../../shared/src/monitor.js';
+import { sweepVerifications, type SweepResult } from './verificationSweep.js';
 import type { HttpResult } from './createScan.js';
 
 export interface ScheduleResult {
@@ -59,5 +60,14 @@ function authorized(header: string | undefined): boolean {
 export async function handleRunSchedules(queue: Queue, cronHeader: string | undefined): Promise<HttpResult> {
   if (!authorized(cronHeader)) return { status: 401, body: { error: 'unauthorized' } };
   const result = await runDueSchedules(queue);
-  return { status: 200, body: result };
+  // Verified upkeep (ownership re-check, expiry, grace end). Isolated so a sweep
+  // problem never hides the monitoring result.
+  let verification: SweepResult | { error: string };
+  try {
+    verification = await sweepVerifications(queue);
+  } catch (e) {
+    console.error('[schedules] verification sweep failed:', e);
+    verification = { error: 'sweep failed' };
+  }
+  return { status: 200, body: { ...result, verification } };
 }

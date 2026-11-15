@@ -70,6 +70,22 @@ export async function createGuardCheckout(uid: string, email: string | undefined
 }
 
 /**
+ * Create a hosted ONE-TIME checkout for "Verified" on one app. uid + appId ride
+ * on the checkout metadata so the `order.paid` webhook can grant the entitlement
+ * to the right app. Nothing is granted here.
+ */
+export async function createVerifiedCheckout(uid: string, email: string | undefined, appId: string, successUrl: string): Promise<string> {
+  const co = await polar().checkouts.create({
+    products: config.verifiedProductIds,
+    externalCustomerId: uid,
+    ...(email ? { customerEmail: email } : {}),
+    successUrl,
+    metadata: { uid, appId, kind: 'verified' },
+  });
+  return co.url;
+}
+
+/**
  * Create a Polar customer-portal session URL (update payment method). `returnUrl`
  * (our in-app billing page) gives the hosted portal a "back to app" link so the
  * user is never stranded on Polar.

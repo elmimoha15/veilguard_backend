@@ -2,6 +2,7 @@ import { Webhook, WebhookVerificationError } from 'standardwebhooks';
 import { config } from '../../shared/src/config.js';
 import { getDb, getUser, setBilling } from '../../shared/src/firestore.js';
 import { sendGuardActivated, sendPaymentFailed, sendSubscriptionCanceled } from '../../shared/src/emails/senders.js';
+import { findApp, grantEntitlement, revokeEntitlementForOrder } from '../../shared/src/verification.js';
 import type { HttpResult } from './createScan.js';
 
 /**
@@ -18,6 +19,58 @@ interface PolarSub {
   customer_id?: string | null;
   customer?: { id?: string; external_id?: string | null; email?: string | null };
   metadata?: Record<string, unknown>;
+}
+
+/** Raw Polar order payload (snake_case). Only the fields we use. */
+interface PolarOrder {
+  id: string;
+  status?: string; // paid | refunded | partially_refunded | pending
+  product_id?: string | null;
+  product?: { id?: string } | null;
+  items?: { product_id?: string | null }[];
+  total_amount?: number;
+  refunded_amount?: number;
+  created_at?: string;
+  customer?: { external_id?: string | null };
+  metadata?: Record<string, unknown>;
+}
+
+function orderProductIds(o: PolarOrder): string[] {
+  return [o.product_id, o.product?.id, ...(o.items ?? []).map((i) => i.product_id)].filter((x): x is string => !!x);
+}
+
+/**
+ * Verified is a ONE-TIME product per app. `order.paid` grants the entitlement on
+ * the app named in the checkout metadata; `order.refunded` (full refund) revokes
+ * it. Both are idempotent by order id, on top of the delivery-id dedupe above. A
+ * partial refund is logged and leaves the entitlement in place.
+ */
+async function handleVerifiedOrder(type: string, order: PolarOrder | undefined): Promise<HttpResult> {
+  if (!order?.id || !orderProductIds(order).some((id) => config.verifiedProductIds.includes(id))) {
+    return { status: 200, body: { ignored: `${type}:not-verified-product` } };
+  }
+  const uid = order.customer?.external_id ?? (typeof order.metadata?.uid === 'string' ? order.metadata.uid : undefined);
+  const appId = typeof order.metadata?.appId === 'string' ? order.metadata.appId : undefined;
+  if (!uid || !appId) {
+    console.error(`[polarWebhook] ${type} ${order.id}: missing uid/appId metadata`);
+    return { status: 200, body: { ignored: 'no-uid-or-app' } };
+  }
+
+  if (type === 'order.refunded') {
+    const full = order.status === 'refunded' || (typeof order.total_amount === 'number' && typeof order.refunded_amount === 'number' && order.refunded_amount >= order.total_amount);
+    if (!full) {
+      console.log(`[polarWebhook] partial refund on ${order.id} (${uid}/${appId}); entitlement kept`);
+      return { status: 200, body: { ignored: 'partial-refund' } };
+    }
+    const r = await revokeEntitlementForOrder(uid, appId, order.id);
+    return { status: 200, body: { ok: true, refund: r } };
+  }
+
+  const { app } = await findApp(uid, appId);
+  // The app may have been deleted after checkout: keep the entitlement anyway so
+  // the purchase is never lost (it applies if an app with this id comes back).
+  const r = await grantEntitlement(uid, app ?? { id: appId, name: appId }, { source: 'polar', orderId: order.id, grantedAt: order.created_at });
+  return { status: 200, body: { ok: true, grant: r } };
 }
 
 /** Normalize Express headers (string | string[]) to the Record<string,string> verify() wants. */
@@ -77,7 +130,12 @@ export async function handlePolarWebhook(rawBody: Buffer, headers: Record<string
     if (!fresh) return { status: 200, body: { deduped: true } };
   }
 
-  // 3) Only subscription.* events move the plan; one-time order.* are ignored.
+  // 3) One-time "Verified" orders grant / revoke a per-app entitlement.
+  if (type === 'order.paid' || type === 'order.refunded') {
+    return handleVerifiedOrder(type, event.data as unknown as PolarOrder);
+  }
+
+  // 4) Only subscription.* events move the plan; other events are ignored.
   if (!type.startsWith('subscription.')) return { status: 200, body: { ignored: type } };
 
   const sub = event.data;

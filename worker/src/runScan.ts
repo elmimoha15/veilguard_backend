@@ -14,6 +14,7 @@ import {
   finishedFields,
 } from '../../shared/src/firestore.js';
 import { recordMonitoringResult } from '../../shared/src/monitor.js';
+import { refreshVerificationsForScan } from '../../shared/src/verification.js';
 import { loadDismissedKeys, fpKey } from '../../shared/src/dismissals.js';
 import type { Finding } from 'veilguard-scanner';
 import type { ScanJob } from '../../shared/src/types.js';
@@ -182,4 +183,7 @@ export async function runScanJob(job: ScanJob): Promise<void> {
   if (completed && doc.origin === 'monitor') {
     await recordMonitoringResult(scanId);
   }
+  // Verified: re-evaluate the owner's verification for the app(s) this scan looked
+  // at. Never throws; a verification problem must not fail the scan.
+  if (completed && doc.ownerUid) await refreshVerificationsForScan(scanId);
 }

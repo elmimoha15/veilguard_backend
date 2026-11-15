@@ -131,6 +131,24 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // ---- verifications/{uid}__{appId} : "Verified" state — owner-read, server-only write ----
+    // Status, ownership proof, entitlement and the public projection are written
+    // ONLY by the Admin SDK (API, worker, Polar webhook, sweep), so a client can
+    // never mark its own app verified, grant itself an entitlement or edit the badge.
+    match /verifications/{id} {
+      // `get` is keyed on the doc id ({uid}__{appId}) so the owner's live listener
+      // may start BEFORE the doc exists (resource is null then) and keeps working
+      // once the server creates it. Another user's id never matches.
+      allow get: if signedIn() && id.matches(request.auth.uid + '__.+');
+      allow list: if signedIn() && request.auth.uid == resource.data.uid;
+      allow write: if false;
+    }
+    // ---- verificationSlugs/{slug} : public-slug → owner lookup — server-only ----
+    // The public page and badge are served by the API, never read from here.
+    match /verificationSlugs/{slug} {
+      allow read, write: if false;
+    }
+
     // ---- falsePositiveReports/{id} : review queue for scanner precision ----
     // Server-only (Admin SDK). Reviewed to turn real false positives into
     // scanner corpus tests.
