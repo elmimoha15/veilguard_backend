@@ -62,13 +62,15 @@ export const ScanDocSchema = z.object({
   // is the specific owner/name the user chose to scan (validated against their
   // installation); absent → the connection's default repo (back-compat).
   // `upload` marks an uploaded-folder scan (source staged, extracted, then wiped).
-  sources: z.object({ github: z.boolean().optional(), githubRepo: z.string().optional(), supabase: z.boolean().optional(), url: z.string().optional(), upload: z.boolean().optional() }).optional(),
+  // `firebase` marks a Launch Check run that tests Firestore (rules + code from the repo).
+  sources: z.object({ github: z.boolean().optional(), githubRepo: z.string().optional(), supabase: z.boolean().optional(), firebase: z.boolean().optional(), url: z.string().optional(), upload: z.boolean().optional() }).optional(),
   // null = anonymous free scan (unchanged); a uid = owned by that user.
   ownerUid: z.string().nullable().default(null),
   // Slice 7 (monitoring): 'monitor' = an automatic re-scan (scheduled or push),
   // which the worker diffs against the app's previous scan + may alert on. `appId`
   // ties the scan back to the user's app-registry entry it was triggered for.
-  origin: z.enum(['user', 'monitor']).optional(),
+  // 'launch' = a Launch Check attack run (first run or "Check my fix").
+  origin: z.enum(['user', 'monitor', 'launch']).optional(),
   appId: z.string().optional(),
   status: z.enum(['queued', 'running', 'done', 'error']),
   grade: GradeSchema.optional(),
@@ -95,6 +97,8 @@ export const ScanDocSchema = z.object({
   aiUsage: z
     .object({ model: z.string(), calls: z.number().int(), inputTokens: z.number().int(), outputTokens: z.number().int(), estCostUsd: z.number() })
     .optional(),
+  // Launch Check runs: how much the stranger-access test covered (for honest report copy).
+  launch: z.object({ backend: z.enum(['supabase', 'firebase']), tablesChecked: z.number().int() }).optional(),
   createdAt: z.string(),
   startedAt: z.string().optional(),
   finishedAt: z.string().optional(),

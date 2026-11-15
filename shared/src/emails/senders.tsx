@@ -5,6 +5,7 @@ import { config } from '../config.js';
 import { SecurityAlert, type AlertFinding } from './SecurityAlert.js';
 import { Welcome, VerifyEmail, PasswordReset, Marketing, AccountDeleted, GuardActivated, PaymentFailed, SubscriptionCanceled } from './Transactional.js';
 import { MonthlySummary, type SummaryApp } from './MonthlySummary.js';
+import { LaunchPaid, LaunchAllClear } from './Launch.js';
 
 /** Render a template to BOTH html and plain-text (always send both). */
 export async function renderBoth(el: React.ReactElement): Promise<{ html: string; text: string }> {
@@ -135,5 +136,28 @@ export async function sendMarketing(args: { to: string; subject: string; heading
     to: args.to, subject: args.subject, html, text,
     from: config.marketingFromEmail, replyTo: config.emailReplyTo, listUnsubscribe: unsubscribeUrl,
     tags: [{ name: 'type', value: 'marketing' }],
+  });
+}
+
+/* ------------------------------- Launch Check ------------------------------ */
+
+const launchUrl = (appId: string) => `${config.appBaseUrl}/launch?app=${encodeURIComponent(appId)}`;
+
+export async function sendLaunchPaid(args: { to: string; appName: string; appId: string }): Promise<void> {
+  const { html, text } = await renderBoth(<LaunchPaid appName={args.appName} ctaUrl={launchUrl(args.appId)} recheckDays={config.launchRecheckDays} />);
+  await getEmailTransport().send({
+    to: args.to, subject: `Your Launch Check for ${args.appName} is ready`, html, text,
+    from: config.emailFrom, replyTo: config.emailReplyTo, tags: [{ name: 'type', value: 'launch-paid' }],
+    meta: { appId: args.appId },
+  });
+}
+
+export async function sendLaunchAllClear(args: { to: string; appName: string; testedAt: string; appId: string }): Promise<void> {
+  const testedOn = new Date(args.testedAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  const { html, text } = await renderBoth(<LaunchAllClear appName={args.appName} testedOn={testedOn} ctaUrl={`${launchUrl(args.appId)}&view=report`} />);
+  await getEmailTransport().send({
+    to: args.to, subject: `All break in attempts on ${args.appName} failed`, html, text,
+    from: config.emailFrom, replyTo: config.emailReplyTo, tags: [{ name: 'type', value: 'launch-all-clear' }],
+    meta: { appId: args.appId, testedAt: args.testedAt },
   });
 }

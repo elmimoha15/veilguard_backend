@@ -314,3 +314,22 @@ export async function generateCombinedPrompt(items: { title: string; severity: s
   const text = await rawText(model, system, `Findings and their fixes:\n\n${user}`.slice(0, 24000), 3000);
   return text && text.trim().length > 0 ? text.trim() : null;
 }
+
+/**
+ * Launch Check: tidy the wording of the ONE fix prompt for the customer's tool.
+ * The caller only accepts the result if it keeps the guard rails (change nothing
+ * else, keep every feature working, every table still named, no dashes);
+ * otherwise the deterministic draft is used. Returns null when AI is off.
+ */
+export async function rewriteLaunchPrompt(draft: string, toolName: string): Promise<string | null> {
+  if (!config.aiFixEnabled) return null;
+  const system = [
+    `You rewrite a security fix prompt that a non-technical founder will paste into ${toolName}.`,
+    'Keep EVERY problem and every table, collection, file and key name exactly as given. Keep the four numbered rules word for word.',
+    'Make each problem instruction clear and specific for this tool. Do not add new problems, steps, keys or features.',
+    'Plain text only: no markdown headings, no code fences, and never use the characters — or –.',
+    'Return only the rewritten prompt.',
+  ].join('\n');
+  const text = await rawText(config.aiFixModel, system, draft.slice(0, 16000), 3000);
+  return text && text.trim().length > 0 ? text.trim() : null;
+}

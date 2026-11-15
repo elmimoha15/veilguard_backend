@@ -126,6 +126,23 @@ export const config = {
   get githubWebhookSecret(): string {
     return process.env.GITHUB_WEBHOOK_SECRET || (this.usingEmulator ? 'dev-emulator-webhook-secret' : '');
   },
+  // --- Launch Check (one-time per app): attack tests + one fix prompt + rechecks ---
+  // Polar one-time product id(s) for Launch Check. Comma-separated.
+  get launchProductIds(): string[] {
+    return (process.env.LAUNCH_CHECK_PRODUCT || '').split(',').map((s) => s.trim()).filter(Boolean);
+  },
+  // Display price (the real charge is the Polar product's price).
+  get launchPriceUsd(): number { return num('LAUNCH_CHECK_PRICE_USD', 39); },
+  // Days after purchase during which "Check my fix" reruns are included.
+  get launchRecheckDays(): number { return num('LAUNCH_RECHECK_DAYS', 30); },
+  // Attack runs (first run + rechecks) allowed per app per UTC day (cost guard).
+  get launchRunsPerDay(): number { return num('LAUNCH_RUNS_PER_DAY', 5); },
+  // Version of the consent text the customer agrees to (stored on each consent).
+  get launchConsentVersion(): string { return process.env.LAUNCH_CONSENT_VERSION || 'launch-consent-v1'; },
+  // Attack 1 limits: at most this many tables/collections, each with a short timeout.
+  get launchMaxTables(): number { return num('LAUNCH_MAX_TABLES', 60); },
+  get launchProbeTimeoutMs(): number { return num('LAUNCH_PROBE_TIMEOUT_MS', 6000); },
+
   // --- Email alerts (Slice 7) --- when RESEND_API_KEY is set, real alert emails
   // are sent via Resend; otherwise the console transport is used (tests/dev).
   get resendApiKey(): string { return process.env.RESEND_API_KEY || ''; },
