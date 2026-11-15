@@ -405,12 +405,13 @@ describe('J — isolation / security', () => {
 });
 
 describe('paid gate — free users blocked (402) server-side', () => {
-  it('deep scan / connect / connect-begin all 402 for a free user', async () => {
+  it('deep scan stays 402 for a free user; connecting is open (Launch Check connects before payment)', async () => {
     const a = await authedClient(email(), 'password123');
     await post('/me', {}, a.token);
+    // Connect first so the deep-scan check reaches the paid gate (not "not connected").
+    expect((await post('/connectGitHub', { repoPath: QUICKCART_PATH }, a.token)).status).toBe(200);
     expect((await post('/createDeepScan', { github: true }, a.token)).status).toBe(402);
-    expect((await post('/connectGitHub', { repoPath: QUICKCART_PATH }, a.token)).status).toBe(402);
-    expect((await post('/connect/begin', { provider: 'github' }, a.token)).status).toBe(402);
+    expect((await post('/connect/begin', { provider: 'github' }, a.token)).status).not.toBe(402);
     await a.close();
   });
 });

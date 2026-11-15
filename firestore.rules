@@ -131,6 +131,26 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // ---- Launch Check: launchChecks/{uid}__{appId} (+ runs) and consents ----
+    // Entitlement, eligibility, consent link and results are written ONLY by the
+    // Admin SDK (API, worker, Polar webhook, grant script). A client can never
+    // grant itself a Launch Check, record consent for anyone, or edit a result.
+    // `get` is keyed on the doc id prefix so the owner's live listener can start
+    // before the server creates the doc; another user's id never matches.
+    match /launchChecks/{id} {
+      allow get: if signedIn() && id.matches(request.auth.uid + '__.+');
+      allow list: if signedIn() && request.auth.uid == resource.data.uid;
+      allow write: if false;
+      match /runs/{runId} {
+        allow get, list: if signedIn() && id.matches(request.auth.uid + '__.+');
+        allow write: if false;
+      }
+    }
+    match /consents/{id} {
+      allow get: if signedIn() && request.auth.uid == resource.data.uid;
+      allow list, write: if false;
+    }
+
     // ---- falsePositiveReports/{id} : review queue for scanner precision ----
     // Server-only (Admin SDK). Reviewed to turn real false positives into
     // scanner corpus tests.

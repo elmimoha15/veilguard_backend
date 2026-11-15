@@ -2,7 +2,7 @@
   "name": "veilguard-backend",
   "version": "0.1.0",
   "private": true,
-  "description": "Veilguard scan service — API + queue + Cloud Run worker + Firestore. Wraps the veilguard-scanner engine.",
+  "description": "Veilguard scan service \u2014 API + queue + Cloud Run worker + Firestore. Wraps the veilguard-scanner engine.",
   "type": "module",
   "engines": {
     "node": ">=18.0.0"
@@ -17,6 +17,7 @@
     "test": "PATH=\"$PWD/.jre/bin:$PATH\" firebase emulators:exec --only firestore,auth --project demo-veilguard \"vitest run\"",
     "gate": "PATH=\"$PWD/.jre/bin:$PATH\" firebase emulators:exec --only firestore,auth --project demo-veilguard \"tsx test/gate.ts\"",
     "gate:supabase": "PATH=\"$PWD/.jre/bin:$PATH\" firebase emulators:exec --only firestore,auth --project demo-veilguard \"tsx test/supabase-gate.ts\"",
+    "gate:launch": "PATH=\"$PWD/.jre/bin:$PATH\" ALLOW_PRIVATE_TARGETS=1 firebase emulators:exec --only firestore,auth --project demo-veilguard \"tsx test/launch-gate.ts\"",
     "email:preview": "tsx scripts/preview-emails.tsx",
     "email:send-test": "tsx scripts/send-test.ts",
     "typecheck": "tsc --noEmit",

@@ -1,0 +1,19 @@
+// Launch Check fixture: Firestore rules with collections a stranger can read.
+// veilguard-fixture rows: orders=320, posts=0, users=41, messages=9
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // OPEN WITH ROWS: the famous "test mode" date rule never checks who is asking.
+    match /orders/{id} {
+      allow read, write: if request.time < timestamp.date(2027, 1, 1);
+    }
+    // OPEN AND EMPTY.
+    match /posts/{id} {
+      allow read: if true;
+    }
+    // LOCKED: owner only.
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}
