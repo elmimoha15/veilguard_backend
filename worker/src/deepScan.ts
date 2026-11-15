@@ -7,7 +7,11 @@ import type { Finding, Counts, Grade, PassedCheck } from 'veilguard-scanner';
 import { config } from '../../shared/src/config.js';
 import { decryptJson, encryptJson } from '../../shared/src/crypto.js';
 import { installationToken } from '../../shared/src/github-app.js';
-import { refreshAccessToken, fetchSchemaSql, probeAnonReadableTables } from '../../shared/src/supabase-api.js';
+import { refreshAccessToken, fetchSchemaSql, probeAnonReadableTables, fetchStrangerSchema, fetchAnonKey } from '../../shared/src/supabase-api.js';
+import { parseSupabaseSql, fixtureCounts, strangerAccessSupabase, strangerAccessFirebase, isStrangerReadable, type StrangerTable } from '../../shared/src/stranger-access.js';
+import { proofSentence } from '../../shared/src/launch-prompt.js';
+import { ATTACK_RULE_ID } from '../../shared/src/launch.js';
+import { readTexts, firebaseConfigIn } from '../../shared/src/repo-texts.js';
 import {
   getEncryptedSecret,
   writeFinding,
@@ -32,6 +36,9 @@ export interface DeepWorkspace {
   /** True when the full-history clone timed out and we fell back to a shallow
    *  (current-files-only) clone — surfaced to the user as a note. */
   historyTruncated: boolean;
+  /** Launch Check runs only: attack 1 results (names + counts, never contents). */
+  stranger?: StrangerTable[];
+  launchMeta?: { backend: 'supabase' | 'firebase'; tablesChecked: number };
 }
 
 /** Deterministic ephemeral workspace path for a scan (so cleanup is verifiable). */
@@ -89,6 +96,9 @@ export async function buildDeepWorkspace(scanId: string, uid: string, doc: ScanD
   mkdirSync(ws, { recursive: true });
   let anonReadable: string[] = [];
   let historyTruncated = false;
+  const launch = doc.origin === 'launch';
+  let stranger: StrangerTable[] | undefined;
+  let launchMeta: DeepWorkspace['launchMeta'];
 
   if (doc.sources?.github) {
     const blob = await getEncryptedSecret(uid, 'github');
@@ -146,7 +156,12 @@ export async function buildDeepWorkspace(scanId: string, uid: string, doc: ScanD
       for (const f of readdirSync(secret.policiesPath)) {
         if (f.endsWith('.sql')) cpSync(join(secret.policiesPath, f), join(dest, f));
       }
-      anonReadable = await probeAnonReadableTables('', '', concatSql(dest));
+      if (launch) {
+        const sql = concatSql(dest);
+        stranger = await strangerAccessSupabase({ schema: parseSupabaseSql(sql), mockCounts: fixtureCounts(sql) });
+      } else {
+        anonReadable = await probeAnonReadableTables('', '', concatSql(dest));
+      }
     } else {
       // OAuth: ensure a live access token (refresh if expired), then pull the
       // read-only schema + policies. On refresh failure, flag "needs reconnect"
@@ -164,11 +179,23 @@ export async function buildDeepWorkspace(scanId: string, uid: string, doc: ScanD
         const sql = await fetchSchemaSql(token, secret.projectRef);
         writeFileSync(join(dest, 'schema.sql'), sql);
       }
-      // Active, read-only anon-read probe over what we just pulled.
-      anonReadable = await probeAnonReadableTables(token, secret.projectRef, concatSql(dest));
+      if (launch) {
+        // Launch Check attack 1: rules + live counts (HEAD, no rows) for every table.
+        if (secret.mock) {
+          const sql = concatSql(dest);
+          stranger = await strangerAccessSupabase({ schema: parseSupabaseSql(sql), mockCounts: fixtureCounts(sql) });
+        } else {
+          const [schema, anonKey] = await Promise.all([fetchStrangerSchema(token, secret.projectRef), fetchAnonKey(token, secret.projectRef)]);
+          stranger = await strangerAccessSupabase({ schema, restBase: `https://${secret.projectRef}.supabase.co/rest/v1`, anonKey: anonKey ?? undefined });
+        }
+      } else {
+        // Active, read-only anon-read probe over what we just pulled.
+        anonReadable = await probeAnonReadableTables(token, secret.projectRef, concatSql(dest));
+      }
       // A successful fetch means the connection is healthy again.
       await patchConnectionMeta(uid, 'supabase', { needsReconnect: false });
     }
+    if (launch && stranger) launchMeta = { backend: 'supabase', tablesChecked: stranger.length };
    } catch (e) {
     // A Supabase connection problem (403 / expired / revoked / missing secret) must
     // NEVER fail the code scan. Skip the live DB enrichment — the repo's own .sql
@@ -176,7 +203,24 @@ export async function buildDeepWorkspace(scanId: string, uid: string, doc: ScanD
     // reconnect. The whole code scan then completes normally.
     console.error(`[deepScan] supabase enrichment skipped for ${uid}: ${e instanceof Error ? e.message : String(e)}`);
     await patchConnectionMeta(uid, 'supabase', { needsReconnect: true }).catch(() => {});
+    // A Launch Check must never look "clean" because the attack could not run.
+    if (launch) throw new NeedsReconnectError('supabase connection needed for the Launch Check');
    }
+  }
+
+  // Launch Check on Firebase: Firestore rules + collection names come from the
+  // connected repo; the live count uses the app's PUBLIC web config. No documents read.
+  if (launch && doc.sources?.firebase) {
+    const texts = readTexts(ws);
+    const rules = texts.filter((t) => t.path.endsWith('firestore.rules')).map((t) => t.text).join('\n');
+    const code = texts.filter((t) => /\.(js|jsx|ts|tsx|mjs|vue|svelte)$/i.test(t.path)).map((t) => t.text);
+    const fb = firebaseConfigIn(texts);
+    stranger = await strangerAccessFirebase({
+      rules,
+      codeTexts: code,
+      ...(config.mockConnections ? { mockCounts: fixtureCounts(texts.map((t) => t.text).join('\n')) } : { projectId: fb.projectId, apiKey: fb.apiKey }),
+    });
+    launchMeta = { backend: 'firebase', tablesChecked: stranger.length };
   }
 
   // Final safety cap so a pathologically huge repo can't OOM the worker. Set high
@@ -186,7 +230,7 @@ export async function buildDeepWorkspace(scanId: string, uid: string, doc: ScanD
   if (dirSize(ws) > config.deepScanMaxWorkspaceBytes) {
     throw new Error(`workspace exceeds size cap (${config.deepScanMaxWorkspaceBytes} bytes)`);
   }
-  return { ws, anonReadable, historyTruncated };
+  return { ws, anonReadable, historyTruncated, stranger, launchMeta };
 }
 
 /** Concatenate the .sql files just written to `dir` (for the anon-read probe). */
@@ -265,6 +309,7 @@ export async function runDeepEngine(
   workspace: string,
   doc: ScanDoc,
   anonReadable: string[] = [],
+  stranger: StrangerTable[] = [],
 ): Promise<{ grade: Grade; score: number; counts: Counts; passed: PassedCheck[]; stack: DetectedStack; aiUsage?: AiUsageSummary; notes: string[] }> {
   const all: Finding[] = [];
   const passes: PassedCheck[] = [];
@@ -311,6 +356,11 @@ export async function runDeepEngine(
   for (const table of anonReadable) {
     await onFinding(anonReadFinding(table));
   }
+  // Launch Check attack 1: one finding per table a stranger can read (or that
+  // the rules leave open, even when empty). Counts and names only.
+  for (const t of stranger.filter(isStrangerReadable)) {
+    await onFinding(attackFinding(t));
+  }
 
   // Optional black-box over a provided URL — one unified grade over the app.
   if (doc.sources?.url) {
@@ -332,7 +382,9 @@ export async function runDeepEngine(
   // findings, while the source workspace is still on disk. Best-effort — never
   // fails the scan. Deep scans are Guard-only, so this is inherently paid-only.
   const active = uniq.filter((f) => !dismissed.has(fpKey(f)));
-  const usage = await enhanceWithAiFixes(scanId, workspace, active, doc.ownerUid ?? undefined);
+  // Launch Check runs don't need per-finding tailored fixes (the customer gets ONE
+  // prompt for everything), so they skip this Claude pass to keep the cost low.
+  const usage = doc.origin === 'launch' ? undefined : await enhanceWithAiFixes(scanId, workspace, active, doc.ownerUid ?? undefined);
 
   let aiUsage: AiUsageSummary | undefined;
   if (usage && usage.calls > 0) {
@@ -457,4 +509,28 @@ function anonReadFinding(table: string): Finding {
     mode: 'blackbox',
     source: 'native',
   };
+}
+
+/** A Launch Check "stranger reads your database" finding. Stable title (no count) so rechecks compare cleanly. */
+function attackFinding(t: StrangerTable): Finding {
+  const what = t.kind === 'collection' ? 'collection' : 'table';
+  const attack = { name: t.name, kind: t.kind, count: t.count, countKind: t.countKind, openByRule: t.openByRule, reason: t.reason, personal: t.personal, personalHints: t.personalHints };
+  return {
+    ruleId: ATTACK_RULE_ID,
+    category: 'database',
+    severity: (t.count ?? 0) > 0 ? 'critical' : 'high',
+    cwe: 'CWE-284',
+    owasp: 'A01:2021',
+    title: `Strangers can read your "${t.name}" ${what}`,
+    whyItMatters: proofSentence(attack),
+    location: { url: `${t.kind === 'collection' ? 'firestore' : 'supabase'}:${t.name}` },
+    evidence: `${what}=${t.name}; readable=${t.count ?? 'unknown'}${t.countKind === 'estimated' ? ' (estimated)' : ''}; open_by_rule=${t.openByRule}`,
+    fix: t.kind === 'collection'
+      ? `Only let signed in users read "${t.name}", and only their own documents, in firestore.rules.`
+      : `Turn on Row Level Security for "${t.name}" and add owner-only policies. Give the anon role no access.`,
+    confidence: 'high',
+    mode: 'blackbox',
+    source: 'native',
+    attack,
+  } as Finding;
 }

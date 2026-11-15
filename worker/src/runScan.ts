@@ -14,6 +14,7 @@ import {
   finishedFields,
 } from '../../shared/src/firestore.js';
 import { recordMonitoringResult } from '../../shared/src/monitor.js';
+import { canAttack, onLaunchScanDone } from '../../shared/src/launch.js';
 import { loadDismissedKeys, fpKey } from '../../shared/src/dismissals.js';
 import type { Finding } from 'veilguard-scanner';
 import type { ScanJob } from '../../shared/src/types.js';
@@ -98,6 +99,7 @@ export async function runScanJob(job: ScanJob): Promise<void> {
   // that MUST be deleted no matter what — hence the finally block below.
   let workspace: string | null = null;
   let completed = false;
+  let launchMeta: { backend: 'supabase' | 'firebase'; tablesChecked: number } | undefined;
 
   try {
     let result: { grade: Grade; score: number; counts: Counts; passed?: PassedCheck[]; stack?: { supabase?: boolean; firebase?: boolean; firebaseRulesInRepo?: boolean }; aiUsage?: { model: string; calls: number; inputTokens: number; outputTokens: number; estCostUsd: number } };
@@ -106,13 +108,19 @@ export async function runScanJob(job: ScanJob): Promise<void> {
 
     if (doc.type === 'deep') {
       if (!doc.ownerUid) throw new Error('deep scan requires an owner');
+      // Rule 1, checked again right before any attack: paid, consented, connected.
+      if (doc.origin === 'launch') {
+        const gate = await canAttack(doc.ownerUid, doc.appId ?? '', { skipWindow: true });
+        if (!gate.ok) throw new Error(`launch check not allowed: ${gate.reason}`);
+      }
       // Record the workspace path BEFORE building it, so the finally block
       // always cleans up even if buildDeepWorkspace throws mid-fetch.
       workspace = workspacePath(scanId);
       // Deep/upload scans clone + parse a whole codebase — give them the long budget.
       const built = await withTimeout(buildDeepWorkspace(scanId, doc.ownerUid, doc), config.deepScanTimeoutMs);
       if (built.historyTruncated) notes.push('History too large, so we scanned your current files only (git history skipped).');
-      result = await withTimeout(runDeepEngine(scanId, workspace, doc, built.anonReadable), config.deepScanTimeoutMs);
+      result = await withTimeout(runDeepEngine(scanId, workspace, doc, built.anonReadable, built.stranger), config.deepScanTimeoutMs);
+      if (built.launchMeta) launchMeta = built.launchMeta;
       notes.push(...((result as { notes?: string[] }).notes ?? []));
     } else if (doc.type === 'upload') {
       if (!doc.ownerUid) throw new Error('upload scan requires an owner');
@@ -162,6 +170,7 @@ export async function runScanJob(job: ScanJob): Promise<void> {
       ...(result.stack ? { stack: result.stack } : {}),
       ...(result.aiUsage ? { aiUsage: result.aiUsage } : {}),
       ...(notes.length ? { notes } : {}),
+      ...(launchMeta ? { launch: launchMeta } : {}),
       ...finishedFields(),
     });
     console.log(`[worker] runScan: ${scanId} done — grade ${result.grade}, ${result.counts.critical} critical`);
@@ -181,5 +190,10 @@ export async function runScanJob(job: ScanJob): Promise<void> {
   // never the workspace, so it must not delay (or depend on) the source teardown.
   if (completed && doc.origin === 'monitor') {
     await recordMonitoringResult(scanId);
+  }
+  // Launch Check: turn the finished run into proof, one prompt, Fixed / Not yet.
+  if (doc.origin === 'launch') {
+    const finished = await getScan(scanId).catch(() => null);
+    await onLaunchScanDone(finished ?? doc, completed);
   }
 }
