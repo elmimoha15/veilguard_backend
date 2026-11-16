@@ -187,10 +187,11 @@ export async function handleRun(body: unknown, queue: Queue, authHeader: string 
       {
         github: !!l.connections.githubRepo,
         githubRepo: l.connections.githubRepo,
-        supabase: l.backend === 'supabase',
+        supabase: l.backend === 'supabase' && !l.connections.supabaseRepoRef,
         ...(l.backend === 'firebase' ? { firebase: true } : {}),
+        ...(l.connections.supabaseRepoRef ? { supabaseRepoRef: l.connections.supabaseRepoRef } : {}),
         url: app?.url ?? l.appUrl ?? undefined,
-      } as { github?: boolean; githubRepo?: string; supabase?: boolean; url?: string },
+      } as { github?: boolean; githubRepo?: string; supabase?: boolean; supabaseRepoRef?: string; url?: string },
       { origin: 'launch', appId },
     );
     const now = new Date().toISOString();

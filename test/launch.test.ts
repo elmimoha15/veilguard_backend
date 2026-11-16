@@ -178,6 +178,18 @@ describe('B: eligibility, consent, checkout', () => {
     expect(p.body.launch).toMatchObject({ eligible: true, backend: 'firebase' });
   });
 
+  it('Lovable Cloud: no Supabase account, so the connected repo must point at the live project', async () => {
+    const a = await user();
+    const app = await addApp(a.uid);
+    await post('/connectGitHub', { repoPath: join(FX, 'firebase-vulnerable') }, a.token);
+    let p = await post('/launch/prepare', { appId: app.id }, a.token);
+    expect(p.body.launch).toMatchObject({ eligible: false, ineligibleReason: 'not_connected', backend: 'supabase' });
+    await post('/connectGitHub', { repoPath: join(FX, 'lovable-cloud') }, a.token);
+    p = await post('/launch/prepare', { appId: app.id }, a.token);
+    expect(p.body.launch).toMatchObject({ eligible: true, backend: 'supabase', connections: { supabaseRepoRef: REF } });
+    expect(p.body.launch.connections.supabaseRef).toBeUndefined();
+  });
+
   it('no Supabase or Firebase: not eligible, so no checkout', async () => {
     const a = await user();
     const app = await addApp(a.uid, { url: 'https://nobackend.example.com' });
@@ -334,6 +346,40 @@ describe('E: the attack, proof, public by choice, the prompt, rechecks, all clea
     r = (await post('/launch/refresh', { appId: app.id }, a.token)).body.run as LaunchRun;
     expect(r.issues.map((i) => i.title)).not.toContain('An admin route has no login check');
     expect(r.ownerDismissed).toContain('An admin route has no login check');
+  });
+
+  it('end to end on Lovable Cloud: tables from the repo migrations, the same count test, no Supabase connection', async () => {
+    const a = await user();
+    const app = await addApp(a.uid);
+    await post('/connectGitHub', { repoPath: liveFixture('lovable-cloud') }, a.token);
+    const prep = await post('/launch/prepare', { appId: app.id }, a.token);
+    expect(prep.body.launch.eligible).toBe(true);
+    await post('/launch/consent', { appId: app.id, ownsApp: true, authorizeTesting: true, textVersion: prep.body.consentVersion }, a.token);
+    await webhook(order('order.paid', a.uid, app.id, `ord_${uniq()}`));
+    const first = await runAndWait(a.token, app.id, a.uid);
+    const scan = await getScan(first.scanId);
+    expect(scan?.sources).toMatchObject({ github: true, supabaseRepoRef: REF });
+    expect(scan?.sources?.supabase).toBeFalsy();
+    expect(scan?.launch).toMatchObject({ backend: 'supabase', tablesChecked: 5 });
+    const by = Object.fromEntries(first.run.proofs.map((p) => [p.table, p]));
+    expect(by.orders!.sentence).toBe('A stranger could read 1,240 records from your orders table.');
+    expect(first.run.tested.database).toBe(true);
+  });
+
+  it('Lovable Cloud with no migrations in the repo: says so, and never reports all clear', async () => {
+    const a = await user();
+    const app = await addApp(a.uid);
+    await post('/connectGitHub', { repoPath: liveFixture('lovable-cloud-no-migrations') }, a.token);
+    const prep = await post('/launch/prepare', { appId: app.id }, a.token);
+    expect(prep.body.launch.eligible).toBe(true);
+    await post('/launch/consent', { appId: app.id, ownsApp: true, authorizeTesting: true, textVersion: prep.body.consentVersion }, a.token);
+    await webhook(order('order.paid', a.uid, app.id, `ord_${uniq()}`));
+    const first = await runAndWait(a.token, app.id, a.uid);
+    const scan = await getScan(first.scanId);
+    expect(scan?.notes?.join(' ')).toMatch(/no database migrations in your repo/);
+    expect(first.run.tested.database).toBe(false);
+    expect(first.run.allClear).toBe(false);
+    expect(first.run.proofs).toEqual([]);
   });
 
   it('end to end on Firebase: test mode rule and an open empty collection, then fixed', async () => {

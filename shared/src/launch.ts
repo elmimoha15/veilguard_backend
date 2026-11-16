@@ -48,7 +48,11 @@ export interface LaunchCheck {
   appUrl: string | null;
   backend: Backend | null;
   /** The connection(s) that proved ownership when eligibility was checked. */
-  connections: { supabaseRef?: string; githubRepo?: string };
+  /**
+   * supabaseRepoRef: Lovable Cloud style apps with no Supabase account to connect.
+   * The connected repo is the proof (it points at the same project as the live app).
+   */
+  connections: { supabaseRef?: string; githubRepo?: string; supabaseRepoRef?: string };
   eligible: boolean;
   ineligibleReason: IneligibleReason | null;
   checkedAt: string | null;
@@ -394,13 +398,15 @@ export async function finalizeRun(uid: string, appId: string, scanId: string, op
   }
 
   const blockingCode = issues.some((i) => i.severity === 'critical' || i.severity === 'high');
-  const allClear = needsChoice.length === 0 && openProofs.length === 0 && !blockingCode;
+  const databaseTested = !!(scan.sources?.supabase || scan.sources?.firebase || (scan.sources?.supabaseRepoRef && (scan.launch?.tablesChecked ?? 0) > 0));
+  // No launch report unless the database attack really ran.
+  const allClear = databaseTested && needsChoice.length === 0 && openProofs.length === 0 && !blockingCode;
 
   const run: LaunchRun = {
     scanId,
     kind,
     testedAt: scan.finishedAt ?? scan.createdAt,
-    tested: { database: !!(scan.sources?.supabase || scan.sources?.firebase), code: !!scan.sources?.github, outside: !!scan.sources?.url },
+    tested: { database: databaseTested, code: !!scan.sources?.github, outside: !!scan.sources?.url },
     proofs,
     issues,
     needsChoice,

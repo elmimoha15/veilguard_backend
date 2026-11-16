@@ -10,7 +10,7 @@ import { getConnectionMeta, getEncryptedSecret } from '../../shared/src/firestor
 import { installationToken } from '../../shared/src/github-app.js';
 import type { GitHubSecret, RegistryApp } from '../../shared/src/types.js';
 import type { Backend, IneligibleReason } from '../../shared/src/launch.js';
-import { readTexts, firebaseProjectIn } from '../../shared/src/repo-texts.js';
+import { readTexts, firebaseProjectIn, supabaseRefsIn } from '../../shared/src/repo-texts.js';
 import { guardPublicTarget } from './target-guard.js';
 
 /**
@@ -19,6 +19,8 @@ import { guardPublicTarget } from './target-guard.js';
  *
  *  - Supabase app: the connected Supabase project must be the one the live app
  *    talks to (same project ref as the URL its frontend ships).
+ *  - Supabase app with no Supabase account to connect (Lovable Cloud): a
+ *    connected GitHub repo is the proof; it must point at the same project ref.
  *  - Firebase app: a connected GitHub repo is the proof; its Firebase projectId
  *    must equal the one the live app ships.
  *  - Anything else: not eligible, with a plain reason.
@@ -30,7 +32,7 @@ export interface Eligibility {
   backend: Backend | null;
   eligible: boolean;
   reason: IneligibleReason | null;
-  connections: { supabaseRef?: string; githubRepo?: string };
+  connections: { supabaseRef?: string; githubRepo?: string; supabaseRepoRef?: string };
 }
 
 const SUPABASE_REF = /https:\/\/([a-z0-9]{20})\.supabase\.co/i;
@@ -81,9 +83,14 @@ export async function checkEligibility(uid: string, app: RegistryApp): Promise<E
 
   if (live.supabaseRef) {
     const sb = await getConnectionMeta(uid, 'supabase');
-    if (!sb) return no('not_connected', 'supabase');
-    if (sb.projectRef !== live.supabaseRef) return no('project_mismatch', 'supabase');
-    return { backend: 'supabase', eligible: true, reason: null, connections: { supabaseRef: live.supabaseRef, ...(github && repo ? { githubRepo: repo } : {}) } };
+    if (sb?.projectRef === live.supabaseRef) {
+      return { backend: 'supabase', eligible: true, reason: null, connections: { supabaseRef: live.supabaseRef, ...(github && repo ? { githubRepo: repo } : {}) } };
+    }
+    // Lovable Cloud fallback: the repo points at the live app's project.
+    if (github && repo && supabaseRefsIn(await peekRepo(uid, repo)).has(live.supabaseRef.toLowerCase())) {
+      return { backend: 'supabase', eligible: true, reason: null, connections: { githubRepo: repo, supabaseRepoRef: live.supabaseRef.toLowerCase() } };
+    }
+    return no(sb ? 'project_mismatch' : 'not_connected', 'supabase');
   }
   if (live.firebaseProject) {
     if (!github || !repo) return no('firebase_needs_github', 'firebase');

@@ -12,7 +12,7 @@ import { loadSplinterSql, runSplinter, mockSplinter, splinterFindings, splinterN
 import { parseSupabaseSql, fixtureCounts, strangerAccessSupabase, strangerAccessFirebase, isStrangerReadable, type StrangerTable } from '../../shared/src/stranger-access.js';
 import { proofSentence } from '../../shared/src/launch-prompt.js';
 import { ATTACK_RULE_ID } from '../../shared/src/launch.js';
-import { readTexts, firebaseConfigIn } from '../../shared/src/repo-texts.js';
+import { readTexts, firebaseConfigIn, supabaseAnonKeyIn } from '../../shared/src/repo-texts.js';
 import {
   getEncryptedSecret,
   writeFinding,
@@ -40,6 +40,8 @@ export interface DeepWorkspace {
   launchMeta?: { backend: 'supabase' | 'firebase'; tablesChecked: number };
   /** Supabase splinter (read-only catalog checks): findings, or 'failed' when it could not run. */
   splinter?: Finding[] | 'failed';
+  /** Coverage notes for the user (what could not be checked). */
+  notes?: string[];
 }
 
 /** Deterministic ephemeral workspace path for a scan (so cleanup is verifiable). */
@@ -100,6 +102,7 @@ export async function buildDeepWorkspace(scanId: string, uid: string, doc: ScanD
   let stranger: StrangerTable[] | undefined;
   let launchMeta: DeepWorkspace['launchMeta'];
   let splinter: DeepWorkspace['splinter'];
+  const notes: string[] = [];
 
   if (doc.sources?.github) {
     const blob = await getEncryptedSecret(uid, 'github');
@@ -218,6 +221,26 @@ export async function buildDeepWorkspace(scanId: string, uid: string, doc: ScanD
    }
   }
 
+  // Launch Check on Supabase with no Supabase account to connect (Lovable Cloud):
+  // tables + rules come from the repo's migrations, the key is the PUBLIC one the
+  // repo ships, and the live count is the same HEAD request (no rows).
+  if (launch && doc.sources?.supabaseRepoRef && !doc.sources.supabase) {
+    const ref = doc.sources.supabaseRepoRef;
+    const sql = concatSql(join(ws, 'supabase', 'migrations'));
+    if (!sql.trim()) {
+      stranger = [];
+      notes.push('We found no database migrations in your repo, so we could not list your tables to test. Connect Supabase, or add your migrations to the repo, and run the check again.');
+    } else {
+      const schema = parseSupabaseSql(sql);
+      const anonKey = supabaseAnonKeyIn(readTexts(ws), ref);
+      stranger = config.mockConnections
+        ? await strangerAccessSupabase({ schema, mockCounts: fixtureCounts(sql) })
+        : await strangerAccessSupabase({ schema, restBase: `https://${ref}.supabase.co/rest/v1`, anonKey: anonKey ?? undefined });
+      if (!anonKey && !config.mockConnections) notes.push('We could not find your public Supabase key in the repo, so we checked your rules but could not count rows.');
+    }
+    launchMeta = { backend: 'supabase', tablesChecked: stranger.length };
+  }
+
   // Launch Check on Firebase: Firestore rules + collection names come from the
   // connected repo; the live count uses the app's PUBLIC web config. No documents read.
   if (launch && doc.sources?.firebase) {
@@ -240,7 +263,7 @@ export async function buildDeepWorkspace(scanId: string, uid: string, doc: ScanD
   if (dirSize(ws) > config.deepScanMaxWorkspaceBytes) {
     throw new Error(`workspace exceeds size cap (${config.deepScanMaxWorkspaceBytes} bytes)`);
   }
-  return { ws, historyTruncated, stranger, launchMeta, splinter };
+  return { ws, historyTruncated, stranger, launchMeta, splinter, notes };
 }
 
 /** Concatenate the .sql files just written to `dir` (for the anon-read probe). */

@@ -63,7 +63,7 @@ export const ScanDocSchema = z.object({
   // installation); absent → the connection's default repo (back-compat).
   // `upload` marks an uploaded-folder scan (source staged, extracted, then wiped).
   // `firebase` marks a Launch Check run that tests Firestore (rules + code from the repo).
-  sources: z.object({ github: z.boolean().optional(), githubRepo: z.string().optional(), supabase: z.boolean().optional(), firebase: z.boolean().optional(), url: z.string().optional(), upload: z.boolean().optional() }).optional(),
+  sources: z.object({ github: z.boolean().optional(), githubRepo: z.string().optional(), supabase: z.boolean().optional(), firebase: z.boolean().optional(), supabaseRepoRef: z.string().regex(/^[a-z0-9]{20}$/).optional(), url: z.string().optional(), upload: z.boolean().optional() }).optional(),
   // null = anonymous free scan (unchanged); a uid = owned by that user.
   ownerUid: z.string().nullable().default(null),
   // Slice 7 (monitoring): 'monitor' = an automatic re-scan (scheduled or push),

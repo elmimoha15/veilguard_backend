@@ -164,3 +164,22 @@ describe('The ONE prompt', () => {
     expect(config.launchPriceUsd).toBe(39);
   });
 });
+
+describe('Lovable Cloud: refs and the public key from the repo', () => {
+  const jwt = (claims: object) => `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.c2lnbmF0dXJlLXRlc3Q`;
+  const REF = 'abcdefghijklmnopqrst';
+  it('finds every project ref the repo points at', async () => {
+    const { supabaseRefsIn } = await import('../shared/src/repo-texts.js');
+    expect([...supabaseRefsIn([{ text: `const a = "https://${REF}.supabase.co"; // https://zzzzzzzzzzzzzzzzzzzz.supabase.co` }])].sort()).toEqual([REF, 'zzzzzzzzzzzzzzzzzzzz']);
+  });
+  it('returns a publishable or anon key, never a service role key', async () => {
+    const { supabaseAnonKeyIn } = await import('../shared/src/repo-texts.js');
+    const url = `https://${REF}.supabase.co`;
+    expect(supabaseAnonKeyIn([{ text: `${url} ${jwt({ role: 'service_role', ref: REF })}` }], REF)).toBeNull();
+    const anon = jwt({ role: 'anon', ref: REF });
+    expect(supabaseAnonKeyIn([{ text: `${url} ${jwt({ role: 'service_role', ref: REF })} ${anon}` }], REF)).toBe(anon);
+    expect(supabaseAnonKeyIn([{ text: `${url} ${jwt({ role: 'anon', ref: 'zzzzzzzzzzzzzzzzzzzz' })}` }], REF)).toBeNull();
+    expect(supabaseAnonKeyIn([{ text: `${url} sb_publishable_KeyForUnitTests0123456789` }], REF)).toBe('sb_publishable_KeyForUnitTests0123456789');
+    expect(supabaseAnonKeyIn([{ text: `sb_publishable_KeyForUnitTests0123456789` }], REF)).toBeNull(); // not this project's file
+  });
+});

@@ -37,6 +37,32 @@ export function firebaseConfigIn(texts: { text: string }[]): { projectId?: strin
   return {};
 }
 
+/** Supabase project refs the repo points at (https://<ref>.supabase.co). */
+export function supabaseRefsIn(texts: { text: string }[]): Set<string> {
+  const refs = new Set<string>();
+  for (const t of texts) for (const m of t.text.matchAll(/https:\/\/([a-z0-9]{20})\.supabase\.co/gi)) refs.add(m[1]!.toLowerCase());
+  return refs;
+}
+
+/**
+ * The PUBLIC Supabase key the repo ships for this project: a publishable key, or
+ * a legacy JWT whose role is anon. A service role key is never returned.
+ */
+export function supabaseAnonKeyIn(texts: { text: string }[], ref: string): string | null {
+  for (const t of texts) {
+    if (!t.text.includes(ref)) continue;
+    const pub = t.text.match(/\bsb_publishable_[A-Za-z0-9_-]{20,}/);
+    if (pub) return pub[0];
+    for (const m of t.text.matchAll(/\beyJ[A-Za-z0-9_-]+\.(eyJ[A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+/g)) {
+      try {
+        const claims = JSON.parse(Buffer.from(m[1]!, 'base64url').toString('utf8')) as { role?: string; ref?: string };
+        if (claims.role === 'anon' && (!claims.ref || claims.ref === ref)) return m[0];
+      } catch { /* not a JWT */ }
+    }
+  }
+  return null;
+}
+
 export function firebaseProjectIn(texts: { text: string }[]): string | null {
   for (const t of texts) {
     const m = t.text.match(FIREBASE_PROJECT);
