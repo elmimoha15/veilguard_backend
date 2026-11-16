@@ -125,8 +125,8 @@ describe('C — credential security (tokens encrypted, client-unreadable)', () =
   });
 });
 
-describe('D — deep scan finds RLS issues (via the engine) + anon-read probe', () => {
-  it('reports RLS disabled, permissive policy, SECURITY DEFINER view, and a live anon-read', async () => {
+describe('D — deep scan finds RLS issues by reading policies (no live database probe)', () => {
+  it('reports RLS disabled, permissive policy and SECURITY DEFINER view, and never probes the database', async () => {
     const a = await authedClient(email(), 'password123', 'guard');
     await connectSupabaseOAuth(a.token);
     const r = await deepScan(a.token);
@@ -135,7 +135,8 @@ describe('D — deep scan finds RLS issues (via the engine) + anon-read probe', 
     expect(ids.has('DATABASE_RLS_DISABLED')).toBe(true);
     expect(ids.has('DATABASE_RLS_PERMISSIVE_POLICY')).toBe(true);
     expect(ids.has('DATABASE_SECURITY_DEFINER_VIEW')).toBe(true);
-    expect(ids.has('DATABASE_SUPABASE_RLS_OPEN_LIVE')).toBe(true); // active probe
+    // Database probing only runs in a paid, connected, consented Launch Check.
+    expect(ids.has('DATABASE_SUPABASE_RLS_OPEN_LIVE')).toBe(false);
     const d = await getScan(r.body.scanId);
     expect(d?.grade).toBe('F');
     await a.close();

@@ -119,7 +119,7 @@ export async function runScanJob(job: ScanJob): Promise<void> {
       // Deep/upload scans clone + parse a whole codebase — give them the long budget.
       const built = await withTimeout(buildDeepWorkspace(scanId, doc.ownerUid, doc), config.deepScanTimeoutMs);
       if (built.historyTruncated) notes.push('History too large, so we scanned your current files only (git history skipped).');
-      result = await withTimeout(runDeepEngine(scanId, workspace, doc, built.anonReadable, built.stranger), config.deepScanTimeoutMs);
+      result = await withTimeout(runDeepEngine(scanId, workspace, doc, built.stranger), config.deepScanTimeoutMs);
       if (built.launchMeta) launchMeta = built.launchMeta;
       notes.push(...((result as { notes?: string[] }).notes ?? []));
     } else if (doc.type === 'upload') {

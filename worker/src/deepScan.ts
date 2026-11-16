@@ -7,7 +7,7 @@ import type { Finding, Counts, Grade, PassedCheck } from 'veilguard-scanner';
 import { config } from '../../shared/src/config.js';
 import { decryptJson, encryptJson } from '../../shared/src/crypto.js';
 import { installationToken } from '../../shared/src/github-app.js';
-import { refreshAccessToken, fetchSchemaSql, probeAnonReadableTables, fetchStrangerSchema, fetchAnonKey } from '../../shared/src/supabase-api.js';
+import { refreshAccessToken, fetchSchemaSql, fetchStrangerSchema, fetchAnonKey } from '../../shared/src/supabase-api.js';
 import { parseSupabaseSql, fixtureCounts, strangerAccessSupabase, strangerAccessFirebase, isStrangerReadable, type StrangerTable } from '../../shared/src/stranger-access.js';
 import { proofSentence } from '../../shared/src/launch-prompt.js';
 import { ATTACK_RULE_ID } from '../../shared/src/launch.js';
@@ -31,8 +31,6 @@ export class NeedsReconnectError extends Error {}
 /** What buildDeepWorkspace surfaces beyond the workspace path (ephemeral). */
 export interface DeepWorkspace {
   ws: string;
-  /** Tables the anon role could read that it shouldn't (active RLS probe). */
-  anonReadable: string[];
   /** True when the full-history clone timed out and we fell back to a shallow
    *  (current-files-only) clone — surfaced to the user as a note. */
   historyTruncated: boolean;
@@ -94,7 +92,6 @@ export async function buildDeepWorkspace(scanId: string, uid: string, doc: ScanD
   const ws = workspacePath(scanId);
   removeWorkspace(ws); // in case of a retry
   mkdirSync(ws, { recursive: true });
-  let anonReadable: string[] = [];
   let historyTruncated = false;
   const launch = doc.origin === 'launch';
   let stranger: StrangerTable[] | undefined;
@@ -156,11 +153,10 @@ export async function buildDeepWorkspace(scanId: string, uid: string, doc: ScanD
       for (const f of readdirSync(secret.policiesPath)) {
         if (f.endsWith('.sql')) cpSync(join(secret.policiesPath, f), join(dest, f));
       }
+      // Database probing only happens in a Launch Check (paid, connected, consented).
       if (launch) {
         const sql = concatSql(dest);
         stranger = await strangerAccessSupabase({ schema: parseSupabaseSql(sql), mockCounts: fixtureCounts(sql) });
-      } else {
-        anonReadable = await probeAnonReadableTables('', '', concatSql(dest));
       }
     } else {
       // OAuth: ensure a live access token (refresh if expired), then pull the
@@ -188,10 +184,9 @@ export async function buildDeepWorkspace(scanId: string, uid: string, doc: ScanD
           const [schema, anonKey] = await Promise.all([fetchStrangerSchema(token, secret.projectRef), fetchAnonKey(token, secret.projectRef)]);
           stranger = await strangerAccessSupabase({ schema, restBase: `https://${secret.projectRef}.supabase.co/rest/v1`, anonKey: anonKey ?? undefined });
         }
-      } else {
-        // Active, read-only anon-read probe over what we just pulled.
-        anonReadable = await probeAnonReadableTables(token, secret.projectRef, concatSql(dest));
       }
+      // Other deep scans only READ the schema and policies; database probing
+      // happens only in a Launch Check (paid, connected, consented).
       // A successful fetch means the connection is healthy again.
       await patchConnectionMeta(uid, 'supabase', { needsReconnect: false });
     }
@@ -230,7 +225,7 @@ export async function buildDeepWorkspace(scanId: string, uid: string, doc: ScanD
   if (dirSize(ws) > config.deepScanMaxWorkspaceBytes) {
     throw new Error(`workspace exceeds size cap (${config.deepScanMaxWorkspaceBytes} bytes)`);
   }
-  return { ws, anonReadable, historyTruncated, stranger, launchMeta };
+  return { ws, historyTruncated, stranger, launchMeta };
 }
 
 /** Concatenate the .sql files just written to `dir` (for the anon-read probe). */
@@ -308,7 +303,6 @@ export async function runDeepEngine(
   scanId: string,
   workspace: string,
   doc: ScanDoc,
-  anonReadable: string[] = [],
   stranger: StrangerTable[] = [],
 ): Promise<{ grade: Grade; score: number; counts: Counts; passed: PassedCheck[]; stack: DetectedStack; aiUsage?: AiUsageSummary; notes: string[] }> {
   const all: Finding[] = [];
@@ -350,12 +344,6 @@ export async function runDeepEngine(
   // Coverage notes from the engine (e.g. "couldn't check your dependencies").
   const notes = repoReport.notes ?? [];
 
-  // Active anon-read probe results (read-only) — a live confirmation that the
-  // anon role can read tables it shouldn't. These come from the connector, not
-  // the static analyzer, and are deduped alongside the rest.
-  for (const table of anonReadable) {
-    await onFinding(anonReadFinding(table));
-  }
   // Launch Check attack 1: one finding per table a stranger can read (or that
   // the rules leave open, even when empty). Counts and names only.
   for (const t of stranger.filter(isStrangerReadable)) {
@@ -491,25 +479,6 @@ async function enhanceWithAiFixes(scanId: string, ws: string, findings: Finding[
   return getAiUsage();
 }
 
-/** A live "anon can read this table" finding from the active RLS probe. */
-function anonReadFinding(table: string): Finding {
-  return {
-    ruleId: 'DATABASE_SUPABASE_RLS_OPEN_LIVE',
-    category: 'database',
-    severity: 'critical',
-    cwe: 'CWE-1220',
-    owasp: 'A01:2021',
-    title: `Anyone can read your "${table}" table`,
-    whyItMatters:
-      'Using only the project’s public anon role, we read rows from this table — Row Level Security is not protecting it.',
-    location: { url: `supabase:${table}` },
-    fix: `Enable RLS on "${table}" and add owner-scoped policies so the anon role can’t read other users’ rows.`,
-    fixPrompt: `Enable Row Level Security on the Supabase "${table}" table and add a policy so users can only read their own rows.`,
-    confidence: 'high',
-    mode: 'blackbox',
-    source: 'native',
-  };
-}
 
 /** A Launch Check "stranger reads your database" finding. Stable title (no count) so rechecks compare cleanly. */
 function attackFinding(t: StrangerTable): Finding {

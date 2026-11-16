@@ -108,10 +108,11 @@ async function gateD() {
     const scanId = (await deepScan(A.token)).body.scanId;
     const ids = new Set((await listFindings(scanId)).map((f) => f.ruleId));
     const d = await getScan(scanId);
-    const want = ['DATABASE_RLS_DISABLED', 'DATABASE_RLS_PERMISSIVE_POLICY', 'DATABASE_SECURITY_DEFINER_VIEW', 'DATABASE_SUPABASE_RLS_OPEN_LIVE'];
+    // Read-only: policies are analyzed; the live anon-read probe runs only in a Launch Check.
+    const want = ['DATABASE_RLS_DISABLED', 'DATABASE_RLS_PERMISSIVE_POLICY', 'DATABASE_SECURITY_DEFINER_VIEW'];
     const have = want.filter((w) => ids.has(w));
     const ok = have.length === want.length && d?.grade === 'F';
-    record('D', 'deep scan finds RLS issues via engine + anon-read probe', ok, `grade=${d?.grade}, findings=[${have.join(', ')}]`);
+    record('D', 'deep scan finds RLS issues by reading policies (no live probe)', ok && !ids.has('DATABASE_SUPABASE_RLS_OPEN_LIVE'), `grade=${d?.grade}, findings=[${have.join(', ')}]`);
   } catch (e) { record('D', 'deep scan RLS', false, (e as Error).message); } finally { await a?.close(); }
 }
 

@@ -198,49 +198,6 @@ export async function fetchSchemaSql(accessToken: string, projectRef: string): P
   return lines.join('\n') + '\n';
 }
 
-/**
- * ACTIVE (read-only) anon-read probe: which tables can the anonymous role read
- * that it shouldn't? Returns table names that leak rows. Real mode fetches the
- * project's anon key + REST URL and reads one row per common table. MOCK mode
- * derives the answer from the fixture (tables with RLS disabled leak).
- *
- * This is a live confirmation of the static finding — read-only, no writes.
- */
-export async function probeAnonReadableTables(accessToken: string, projectRef: string, schemaSql?: string): Promise<string[]> {
-  if (config.mockConnections) {
-    // A table is "leaky" if it's created but never has RLS enabled (fixture).
-    const sql = schemaSql ?? '';
-    const created = new Set<string>();
-    const rls = new Set<string>();
-    for (const m of sql.matchAll(/create\s+table\s+(?:public\.)?["']?([a-z_][a-z0-9_]*)/gi)) created.add(m[1]!.toLowerCase());
-    for (const m of sql.matchAll(/alter\s+table\s+(?:public\.)?["']?([a-z_][a-z0-9_]*)["']?\s+enable\s+row\s+level\s+security/gi)) rls.add(m[1]!.toLowerCase());
-    return [...created].filter((t) => !rls.has(t));
-  }
-
-  // Real: get the project's REST URL + anon key, then read one row per table.
-  const keysRes = await fetch(`${API}/v1/projects/${projectRef}/api-keys`, { headers: { authorization: `Bearer ${accessToken}` } });
-  if (!keysRes.ok) return [];
-  const keys = (await keysRes.json()) as { name?: string; api_key?: string }[];
-  const anon = keys.find((k) => k.name === 'anon')?.api_key;
-  if (!anon) return [];
-  const restBase = `https://${projectRef}.supabase.co/rest/v1`;
-
-  const candidates = ['users', 'profiles', 'customers', 'orders', 'payments', 'invoices', 'subscriptions', 'accounts'];
-  const leaked: string[] = [];
-  await Promise.all(
-    candidates.map(async (t) => {
-      try {
-        const r = await fetch(`${restBase}/${t}?select=*&limit=1`, { headers: { apikey: anon, authorization: `Bearer ${anon}` } });
-        if (r.status !== 200) return;
-        const rows = (await r.json()) as unknown;
-        if (Array.isArray(rows) && rows.length > 0) leaked.push(t);
-      } catch {
-        /* table absent / network — ignore */
-      }
-    }),
-  );
-  return leaked;
-}
 
 /**
  * Launch Check: the structured, read-only view of the `public` schema that the
