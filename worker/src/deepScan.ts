@@ -8,6 +8,7 @@ import { config } from '../../shared/src/config.js';
 import { decryptJson, encryptJson } from '../../shared/src/crypto.js';
 import { installationToken } from '../../shared/src/github-app.js';
 import { refreshAccessToken, fetchSchemaSql, fetchStrangerSchema, fetchAnonKey } from '../../shared/src/supabase-api.js';
+import { loadSplinterSql, runSplinter, mockSplinter, splinterFindings, splinterNativeRuleId } from '../../shared/src/splinter.js';
 import { parseSupabaseSql, fixtureCounts, strangerAccessSupabase, strangerAccessFirebase, isStrangerReadable, type StrangerTable } from '../../shared/src/stranger-access.js';
 import { proofSentence } from '../../shared/src/launch-prompt.js';
 import { ATTACK_RULE_ID } from '../../shared/src/launch.js';
@@ -37,6 +38,8 @@ export interface DeepWorkspace {
   /** Launch Check runs only: attack 1 results (names + counts, never contents). */
   stranger?: StrangerTable[];
   launchMeta?: { backend: 'supabase' | 'firebase'; tablesChecked: number };
+  /** Supabase splinter (read-only catalog checks): findings, or 'failed' when it could not run. */
+  splinter?: Finding[] | 'failed';
 }
 
 /** Deterministic ephemeral workspace path for a scan (so cleanup is verifiable). */
@@ -96,6 +99,7 @@ export async function buildDeepWorkspace(scanId: string, uid: string, doc: ScanD
   const launch = doc.origin === 'launch';
   let stranger: StrangerTable[] | undefined;
   let launchMeta: DeepWorkspace['launchMeta'];
+  let splinter: DeepWorkspace['splinter'];
 
   if (doc.sources?.github) {
     const blob = await getEncryptedSecret(uid, 'github');
@@ -153,6 +157,7 @@ export async function buildDeepWorkspace(scanId: string, uid: string, doc: ScanD
       for (const f of readdirSync(secret.policiesPath)) {
         if (f.endsWith('.sql')) cpSync(join(secret.policiesPath, f), join(dest, f));
       }
+      splinter = splinterFindings(mockSplinter(secret.policiesPath));
       // Database probing only happens in a Launch Check (paid, connected, consented).
       if (launch) {
         const sql = concatSql(dest);
@@ -171,9 +176,19 @@ export async function buildDeepWorkspace(scanId: string, uid: string, doc: ScanD
         for (const f of readdirSync(src)) {
           if (f.endsWith('.sql')) cpSync(join(src, f), join(dest, f));
         }
+        splinter = splinterFindings(mockSplinter(src));
       } else {
         const sql = await fetchSchemaSql(token, secret.projectRef);
         writeFileSync(join(dest, 'schema.sql'), sql);
+        // Supabase's own database checks. SELECTs on the system catalog only, run
+        // with read_only: true. A failure never fails the scan; it adds a note.
+        const splinterSql = loadSplinterSql();
+        if (splinterSql) {
+          splinter = await runSplinter(token, secret.projectRef, splinterSql).then(splinterFindings, (e: unknown) => {
+            console.error(`[deepScan] splinter skipped for ${uid}: ${e instanceof Error ? e.message : String(e)}`);
+            return 'failed' as const;
+          });
+        }
       }
       if (launch) {
         // Launch Check attack 1: rules + live counts (HEAD, no rows) for every table.
@@ -225,7 +240,7 @@ export async function buildDeepWorkspace(scanId: string, uid: string, doc: ScanD
   if (dirSize(ws) > config.deepScanMaxWorkspaceBytes) {
     throw new Error(`workspace exceeds size cap (${config.deepScanMaxWorkspaceBytes} bytes)`);
   }
-  return { ws, historyTruncated, stranger, launchMeta };
+  return { ws, historyTruncated, stranger, launchMeta, splinter };
 }
 
 /** Concatenate the .sql files just written to `dir` (for the anon-read probe). */
@@ -304,6 +319,7 @@ export async function runDeepEngine(
   workspace: string,
   doc: ScanDoc,
   stranger: StrangerTable[] = [],
+  splinter: DeepWorkspace['splinter'] = [],
 ): Promise<{ grade: Grade; score: number; counts: Counts; passed: PassedCheck[]; stack: DetectedStack; aiUsage?: AiUsageSummary; notes: string[] }> {
   const all: Finding[] = [];
   const passes: PassedCheck[] = [];
@@ -343,6 +359,17 @@ export async function runDeepEngine(
   passes.push(...repoReport.passed);
   // Coverage notes from the engine (e.g. "couldn't check your dependencies").
   const notes = repoReport.notes ?? [];
+
+  // Supabase splinter: skip a check our own rules already reported from the same schema.
+  if (splinter === 'failed') {
+    notes.push("We couldn't run Supabase's own database checks this time. Your rules and code were still checked.");
+  } else {
+    const nativeIds = new Set(all.map((f) => f.ruleId));
+    for (const f of splinter) {
+      const dup = splinterNativeRuleId(f);
+      if (!dup || !nativeIds.has(dup)) await onFinding(f);
+    }
+  }
 
   // Launch Check attack 1: one finding per table a stranger can read (or that
   // the rules leave open, even when empty). Counts and names only.

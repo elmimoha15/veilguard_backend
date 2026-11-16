@@ -305,7 +305,7 @@ const whereOf = (f: PublicFinding) => f.location?.file ? `${f.location.file}${f.
 
 /** Static rule findings about a table the live attack already covers (or the owner made public) are folded into it. */
 function coveredTable(f: PublicFinding, tables: string[]): boolean {
-  if (!/^DATABASE_/.test(f.ruleId)) return false;
+  if (!/^(DATABASE|SPLINTER)_/.test(f.ruleId)) return false;
   const hay = `${f.title} ${f.location?.url ?? ''} ${f.location?.file ?? ''}`.toLowerCase();
   return tables.some((t) => new RegExp(`["'\`\\s:.]${t.replace(/[^a-z0-9_]/gi, '')}["'\`\\s:.]|\\b${t}\\b`, 'i').test(hay));
 }

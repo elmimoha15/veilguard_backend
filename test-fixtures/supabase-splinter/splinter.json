@@ -1,0 +1,6 @@
+[
+  { "name": "rls_disabled_in_public", "level": "ERROR", "categories": ["SECURITY"], "metadata": { "schema": "public", "name": "customers", "type": "table" } },
+  { "name": "rls_references_user_metadata", "level": "ERROR", "categories": ["SECURITY"], "metadata": { "schema": "public", "name": "invoices", "type": "table" } },
+  { "name": "unindexed_foreign_keys", "level": "INFO", "categories": ["PERFORMANCE"], "metadata": { "schema": "public", "name": "orders", "type": "table" } },
+  { "name": "rls_enabled_no_policy", "level": "INFO", "categories": ["SECURITY"], "metadata": { "schema": "public", "name": "orders", "type": "table" } }
+]

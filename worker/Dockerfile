@@ -1,7 +1,8 @@
 # Veilguard scan worker (Cloud Run).
 #
 # The scanner engine is native-first and needs no runtime deps of its own, but we
-# DO ship two pinned, checksum-verified security scanners it merges in on deep /
+# DO ship two pinned, checksum-verified security scanners (plus Supabase's
+# splinter query, see the tools stage) it merges in on deep /
 # upload scans: gitleaks (secrets + git history) and osv-scanner (dependency
 # CVEs). Both are small static Go binaries. (No python/semgrep/JVM.)
 #
@@ -59,6 +60,16 @@ RUN set -eux; \
     chmod +x /usr/local/bin/osv-scanner; \
     /usr/local/bin/gitleaks version; \
     /usr/local/bin/osv-scanner --version
+# Supabase splinter (PostgreSQL License): the Security Advisor's catalog checks,
+# pinned to a commit + SHA256. Only run read-only (see shared/src/splinter.ts).
+# Downloaded at build time, never committed.
+ARG SPLINTER_COMMIT=cd238c833d279c22863d46d7692d6d1d4ec39f6b
+ARG SPLINTER_SHA256=d8d558baad3e03832e521c527907fa50a9a172fabd899dd0f5c2504a5a0e9349
+RUN set -eux; \
+    mkdir -p /vendor; \
+    curl -fsSL -o /vendor/splinter.sql \
+      "https://raw.githubusercontent.com/supabase/splinter/${SPLINTER_COMMIT}/splinter.sql"; \
+    echo "${SPLINTER_SHA256}  /vendor/splinter.sql" | sha256sum -c -
 
 # ---- runtime stage ----
 FROM node:20-slim AS runtime
@@ -78,6 +89,8 @@ COPY --from=build /veilguard-scanner /veilguard-scanner
 # Pinned, checksum-verified security scanners (see tools stage). The scanner
 # detects them on PATH and merges their findings on deep/upload scans.
 COPY --from=tools /usr/local/bin/gitleaks /usr/local/bin/osv-scanner /usr/local/bin/
+COPY --from=tools /vendor/splinter.sql ./vendor/splinter.sql
+ENV SPLINTER_SQL_PATH=/app/vendor/splinter.sql
 # Licenses and credits for the bundled tools and the vulnerability data shown.
 COPY veilguard-backend/THIRD_PARTY_NOTICES.md ./THIRD_PARTY_NOTICES.md
 

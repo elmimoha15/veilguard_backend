@@ -242,3 +242,25 @@ describe('I — token refresh', () => {
     await a.close();
   });
 });
+
+describe('J — Supabase splinter checks (read-only) join the deep scan', () => {
+  it('adds splinter security findings, drops ones our own rules already report, ignores non-security lints', async () => {
+    const enc = (await import('../shared/src/crypto.js')).encryptJson;
+    const a = await authedClient(email(), 'password123', 'guard');
+    const policiesPath = resolve(process.cwd(), 'test-fixtures/supabase-splinter');
+    const secret: SupabaseSecret = { mode: 'oauth', mock: true, accessToken: 'mock-access-ok', refreshToken: 'mock-refresh-good', expiresAt: Date.now() + 3_600_000, projectRef: 'p', policiesPath };
+    await setConnection(a.uid, 'supabase', { projectRef: 'p', access: 'read-only', mode: 'oauth', mock: true }, enc(secret));
+    const scanId = await createDeepScanDoc(a.uid, { supabase: true });
+    await runScanJob({ scanId });
+    expect((await getScan(scanId))?.status).toBe('done');
+    const found = await listFindings(scanId);
+    const ids = found.map((f) => f.ruleId);
+    expect(ids).toContain('SPLINTER_RLS_REFERENCES_USER_METADATA');
+    expect(found.find((f) => f.ruleId === 'SPLINTER_RLS_REFERENCES_USER_METADATA')?.source).toBe('splinter');
+    // Our own rule already reports "customers" without RLS from the same schema.
+    expect(ids).toContain('DATABASE_RLS_DISABLED');
+    expect(ids).not.toContain('SPLINTER_RLS_DISABLED_IN_PUBLIC');
+    expect(ids.some((i) => /UNINDEXED|NO_POLICY/.test(i))).toBe(false);
+    await a.close();
+  });
+});

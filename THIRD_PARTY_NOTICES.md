@@ -42,6 +42,24 @@ Source: https://github.com/google/osv-scanner (pinned version in `worker/Dockerf
 License: Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
 Used unmodified.
 
+## splinter (Supabase database checks)
+
+Source: https://github.com/supabase/splinter (pinned commit in `worker/Dockerfile`)
+Used unmodified. Run read-only against the connected project; findings are
+shown with Veilguard's own wording.
+
+```
+The PostgreSQL License
+
+Copyright (c) 2024, Supabase
+
+Permission to use, copy, modify, and distribute this software and its documentation for any purpose, without fee, and without a written agreement is hereby granted, provided that the above copyright notice and this paragraph and the following two paragraphs appear in all copies.
+
+IN NO EVENT SHALL Supabase BE LIABLE TO ANY PARTY FOR DIRECT, INDIRECT, SPECIAL, INCIDENTAL, OR CONSEQUENTIAL DAMAGES, INCLUDING LOST PROFITS, ARISING OUT OF THE USE OF THIS SOFTWARE AND ITS DOCUMENTATION, EVEN IF Supabase HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Supabase SPECIFICALLY DISCLAIMS ANY WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE. THE SOFTWARE PROVIDED HEREUNDER IS ON AN "AS IS" BASIS, AND Supabase HAS NO OBLIGATIONS TO PROVIDE MAINTENANCE, SUPPORT, UPDATES, ENHANCEMENTS, OR MODIFICATIONS.
+```
+
 ## Vulnerability data shown with dependency findings
 
 Veilguard only shows advisories from these sources (operating-system feeds and
