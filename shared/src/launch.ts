@@ -89,6 +89,8 @@ export interface LaunchIssue {
   whyItMatters: string;
   where?: string;
   findingId: string;
+  /** Third-party data credit (e.g. "Vulnerability data: GitHub Advisory Database (CC-BY 4.0)"). */
+  credit?: string;
 }
 
 export interface LaunchRun {
@@ -349,7 +351,7 @@ export async function finalizeRun(uid: string, appId: string, scanId: string, op
   const dismissed = code.filter(({ finding: f }) => (f as { dismissed?: boolean }).dismissed);
   const issues: LaunchIssue[] = code
     .filter(({ finding: f }) => !(f as { dismissed?: boolean }).dismissed)
-    .map(({ id, finding: f }) => ({ key: `code:${fpKey(f)}`, title: f.title, severity: f.severity, whyItMatters: f.whyItMatters, where: whereOf(f), findingId: id }))
+    .map(({ id, finding: f }) => ({ key: `code:${fpKey(f)}`, title: f.title, severity: f.severity, whyItMatters: f.whyItMatters, where: whereOf(f), findingId: id, ...(f.credit ? { credit: f.credit } : {}) }))
     .sort((a, b) => (SEV_RANK[b.severity] ?? 0) - (SEV_RANK[a.severity] ?? 0));
 
   // What the prompt has to fix: every open table the owner did NOT make public, plus code issues.

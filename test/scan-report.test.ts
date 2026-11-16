@@ -101,4 +101,19 @@ describe('PDF scan report', () => {
 
     await guard.close(); await free.close();
   });
+
+  it('dependency findings carry the advisory database credit into the report', async () => {
+    const a = await authedClient(email(), 'password123', 'guard');
+    const scanId = `rep-osv-${a.uid}`;
+    await seedScan(a.uid, scanId);
+    await getDb().collection('scans').doc(scanId).collection('findings').doc('osv1').set({
+      ruleId: 'OSV_GHSA-AAAA-BBBB-CCCC', category: 'dependencies', severity: 'high', confidence: 'high',
+      title: 'next@14.0.0 has 1 known vulnerability', whyItMatters: 'x', location: { url: 'next@14.0.0' },
+      source: 'osv-scanner', credit: 'Vulnerability data: GitHub Advisory Database (CC-BY 4.0)',
+    });
+    const model = await buildScanReport(a.uid, scanId, (await getScan(scanId))!);
+    expect(model.findings.find((f) => f.title.startsWith('next@'))?.credit).toBe('Vulnerability data: GitHub Advisory Database (CC-BY 4.0)');
+    expect(model.findings.find((f) => f.title === 'Exposed API key')?.credit).toBeUndefined();
+    await a.close();
+  });
 });

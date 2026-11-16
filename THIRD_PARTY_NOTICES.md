@@ -1,0 +1,60 @@
+# Third-party notices
+
+Veilguard runs the following open source tools as separate, unmodified programs
+inside its scan worker, and shows results that include third-party data. Their
+licenses and the credits they ask for are below. See
+`docs/THIRD_PARTY_SCANNERS.md` for the license audit behind this list.
+
+---
+
+## gitleaks (secret scanning)
+
+Source: https://github.com/gitleaks/gitleaks (pinned version in `worker/Dockerfile`)
+License: MIT
+
+```
+MIT License
+
+Copyright (c) 2019 Zachary Rice
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## osv-scanner (dependency scanning)
+
+Source: https://github.com/google/osv-scanner (pinned version in `worker/Dockerfile`)
+License: Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
+Used unmodified.
+
+## Vulnerability data shown with dependency findings
+
+Veilguard only shows advisories from these sources (operating-system feeds and
+non-commercial or share-alike sources are filtered out by the scanner):
+
+| Source | License | Credit |
+|---|---|---|
+| GitHub Advisory Database, https://github.com/github/advisory-database | CC-BY 4.0, https://creativecommons.org/licenses/by/4.0/ | "Vulnerability data: GitHub Advisory Database (CC-BY 4.0)" shown with each finding |
+| PyPA Advisory Database, https://github.com/pypa/advisory-database | CC-BY 4.0 | Shown with each finding that uses it |
+| Go Vulnerability Database, https://pkg.go.dev/vuln | CC-BY 4.0 | Shown with each finding that uses it |
+| RustSec Advisory Database, https://rustsec.org | CC0 1.0 | Shown with each finding that uses it |
+| OpenSSF Malicious Packages, https://github.com/ossf/malicious-packages | Apache License 2.0 | Shown with each finding that uses it |
+| OSV.dev, https://osv.dev | Data served by OSV.dev under each source's license | Shown with each finding that uses it |
+
+Veilguard shows advisory identifiers and versions, and writes its own plain
+English description; it does not change the advisory records themselves.

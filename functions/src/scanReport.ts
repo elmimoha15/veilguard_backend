@@ -19,6 +19,8 @@ export interface ReportFinding {
   /** Included ONLY when the caller is entitled to this finding's fix. */
   fix?: string;
   fixPrompt?: string;
+  /** Third-party data credit (e.g. the advisory database), shown under the finding. */
+  credit?: string;
 }
 export interface ReportPass {
   title: string;
@@ -82,12 +84,13 @@ export async function buildScanReport(uid: string, scanId: string, scan: ScanDoc
   const rank: Record<string, number> = { critical: 4, high: 3, medium: 2, low: 1, info: 0 };
   docs.sort((a, b) => (rank[String((b.finding as { severity?: string }).severity)] ?? 0) - (rank[String((a.finding as { severity?: string }).severity)] ?? 0));
   for (const { id, finding } of docs) {
-    const f = finding as { title?: string; whyItMatters?: string; severity?: string; location?: { file?: string; line?: number; url?: string } };
+    const f = finding as { title?: string; whyItMatters?: string; severity?: string; credit?: string; location?: { file?: string; line?: number; url?: string } };
     const rf: ReportFinding = {
       title: f.title ?? 'Security issue',
       whyItMatters: f.whyItMatters ?? '',
       severity: f.severity ?? 'info',
       where: f.location?.file ? `${f.location.file}${f.location.line ? `:${f.location.line}` : ''}` : f.location?.url,
+      ...(f.credit ? { credit: f.credit } : {}),
     };
     if (await canReadFix(uid, scanId, id)) {
       const fix = await readPrivateFix(scanId, id);
@@ -193,6 +196,7 @@ function findingBlock(doc: PDFKit.PDFDocument, f: ReportFinding, i: number): voi
   doc.font('Helvetica-Bold').fontSize(12.5).fillColor(BRAND.ink).text(f.title, MARGIN, doc.y + 2, { width: contentWidth(doc) });
   if (f.whyItMatters) doc.font('Helvetica').fontSize(10.5).fillColor(BRAND.muted).text(f.whyItMatters, MARGIN, doc.y + 2, { width: contentWidth(doc), lineGap: 1 });
   if (f.where) doc.font('Helvetica-Oblique').fontSize(9).fillColor(BRAND.label).text(f.where, MARGIN, doc.y + 3, { width: contentWidth(doc) });
+  if (f.credit) doc.font('Helvetica').fontSize(8.5).fillColor(BRAND.label).text(f.credit, MARGIN, doc.y + 2, { width: contentWidth(doc) });
   if (f.fix) fixBlock(doc, 'The fix', f.fix);
   if (f.fixPrompt) fixBlock(doc, 'Prompt for your AI', f.fixPrompt);
 }

@@ -78,6 +78,8 @@ COPY --from=build /veilguard-scanner /veilguard-scanner
 # Pinned, checksum-verified security scanners (see tools stage). The scanner
 # detects them on PATH and merges their findings on deep/upload scans.
 COPY --from=tools /usr/local/bin/gitleaks /usr/local/bin/osv-scanner /usr/local/bin/
+# Licenses and credits for the bundled tools and the vulnerability data shown.
+COPY veilguard-backend/THIRD_PARTY_NOTICES.md ./THIRD_PARTY_NOTICES.md
 
 # Cloud Run injects PORT; default matches config.ts.
 ENV PORT=8081
