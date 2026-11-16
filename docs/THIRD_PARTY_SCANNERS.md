@@ -166,7 +166,7 @@ Sources read:
 - The precision corpus gets fixtures per tool (a vulnerable and a safe case) and still gates releases.
 
 ### c. Free scan vs Launch Check
-- **Free scan (public site only, no consent, no database):** our recon plus a **very small** passive Nuclei set (a handful of exposure checks, low rate, a single pass).
+- **Free scan (public site only, no consent, no database, no Nuclei):** only what the site publicly serves: headers, exposed files, keys in the shipped code. No database or row probe of any kind.
 - **Launch Check (paid + connected + consent):**
   - gitleaks, osv-scanner, Opengrep with our rules, splinter (read-only), the Firebase rules linter
   - the full curated passive Nuclei set
@@ -200,7 +200,7 @@ Sources read:
 
 - **Total:** about +1 minute, adding under $0.02 of Cloud Run per run.
 - **Image size:** about +150 MB.
-- **Free scan:** about +10 s.
+- **Free scan:** unchanged (no new tools).
 
 ## 6. Part 2: Stage 2 replaced by read-based checks (planned, not built)
 | Check | Detect from | Existing rule | New |
