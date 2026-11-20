@@ -41,7 +41,7 @@ RUN npm ci --no-audit --no-fund \
 # Done in a throwaway alpine stage so curl never lands in the runtime image. The
 # binaries are static, so they run fine when copied into the node:20-slim runtime.
 FROM alpine:3.20 AS tools
-RUN apk add --no-cache curl
+RUN apk add --no-cache curl unzip
 # Pin EXACT versions + SHA256 (from each release's published checksums). Bump both
 # together when upgrading.
 ARG GITLEAKS_VERSION=8.30.1
@@ -74,6 +74,30 @@ RUN set -eux; \
     curl -fsSL -o /vendor/licenses/opengrep-LICENSE \
       "https://raw.githubusercontent.com/opengrep/opengrep/v${OPENGREP_VERSION}/LICENSE"; \
     echo "${OPENGREP_LICENSE_SHA256}  /vendor/licenses/opengrep-LICENSE" | sha256sum -c -
+# Nuclei (MIT) + a hand-picked set of nuclei-templates (MIT), Launch Check only.
+# Only the templates in worker/nuclei-templates.sha256 are fetched, each checked
+# by SHA256 at the pinned tag; the full template library is never installed.
+ARG NUCLEI_VERSION=3.11.1
+ARG NUCLEI_SHA256=ea63d4ae232808cd7c6bc00d0142428e231fab59dae01042246097d195835ab6
+ARG NUCLEI_TEMPLATES_TAG=v10.5.1
+ARG NUCLEI_LICENSE_SHA256=5fa6644d2dd1987a79c06f4af210d2cf8cfc4ee799999029d0f9980c9cf95a2c
+COPY veilguard-backend/worker/nuclei-templates.sha256 /tmp/nuclei-templates.sha256
+RUN set -eux; \
+    curl -fsSL -o /tmp/nuclei.zip \
+      "https://github.com/projectdiscovery/nuclei/releases/download/v${NUCLEI_VERSION}/nuclei_${NUCLEI_VERSION}_linux_amd64.zip"; \
+    echo "${NUCLEI_SHA256}  /tmp/nuclei.zip" | sha256sum -c -; \
+    unzip -o /tmp/nuclei.zip nuclei -d /usr/local/bin; \
+    chmod +x /usr/local/bin/nuclei; \
+    mkdir -p /vendor/nuclei-templates /vendor/licenses; \
+    grep -E '^[0-9a-f]{64}  ' /tmp/nuclei-templates.sha256 | while read -r sum path; do \
+      mkdir -p "/vendor/nuclei-templates/$(dirname "$path")"; \
+      curl -fsSL -o "/vendor/nuclei-templates/$path" \
+        "https://raw.githubusercontent.com/projectdiscovery/nuclei-templates/${NUCLEI_TEMPLATES_TAG}/$path"; \
+    done; \
+    (cd /vendor/nuclei-templates && grep -E '^[0-9a-f]{64}  ' /tmp/nuclei-templates.sha256 | sha256sum -c -); \
+    curl -fsSL -o /vendor/licenses/nuclei-LICENSE \
+      "https://raw.githubusercontent.com/projectdiscovery/nuclei/v${NUCLEI_VERSION}/LICENSE.md"; \
+    echo "${NUCLEI_LICENSE_SHA256}  /vendor/licenses/nuclei-LICENSE" | sha256sum -c -
 # Supabase splinter (PostgreSQL License): the Security Advisor's catalog checks,
 # pinned to a commit + SHA256. Only run read-only (see shared/src/splinter.ts).
 # Downloaded at build time, never committed.
@@ -102,7 +126,9 @@ COPY --from=build /veilguard-scanner /veilguard-scanner
 
 # Pinned, checksum-verified security scanners (see tools stage). The scanner
 # detects them on PATH and merges their findings on deep/upload scans.
-COPY --from=tools /usr/local/bin/gitleaks /usr/local/bin/osv-scanner /usr/local/bin/opengrep /usr/local/bin/
+COPY --from=tools /usr/local/bin/gitleaks /usr/local/bin/osv-scanner /usr/local/bin/opengrep /usr/local/bin/nuclei /usr/local/bin/
+COPY --from=tools /vendor/nuclei-templates ./vendor/nuclei-templates
+ENV NUCLEI_TEMPLATES_DIR=/app/vendor/nuclei-templates
 COPY --from=tools /vendor/licenses ./vendor/licenses
 COPY --from=tools /vendor/splinter.sql ./vendor/splinter.sql
 ENV SPLINTER_SQL_PATH=/app/vendor/splinter.sql

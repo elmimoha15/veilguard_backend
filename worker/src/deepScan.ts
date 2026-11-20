@@ -8,6 +8,8 @@ import { config } from '../../shared/src/config.js';
 import { decryptJson, encryptJson } from '../../shared/src/crypto.js';
 import { installationToken } from '../../shared/src/github-app.js';
 import { refreshAccessToken, fetchSchemaSql, fetchStrangerSchema, fetchAnonKey } from '../../shared/src/supabase-api.js';
+import { launchNucleiFindings } from '../../shared/src/nuclei.js';
+import { guardPublicTarget } from '../../functions/src/target-guard.js';
 import { loadSplinterSql, runSplinter, mockSplinter, splinterFindings, splinterNativeRuleId } from '../../shared/src/splinter.js';
 import { parseSupabaseSql, fixtureCounts, strangerAccessSupabase, strangerAccessFirebase, isStrangerReadable, type StrangerTable } from '../../shared/src/stranger-access.js';
 import { proofSentence } from '../../shared/src/launch-prompt.js';
@@ -405,6 +407,14 @@ export async function runDeepEngine(
     const urlCtx = await buildContext({ type: 'url', value: doc.sources.url });
     passes.push(...(await runEngine(urlCtx, { skipEngines: true, onFinding, onProgress })).passed);
     if (heldRepoHeaders && !urlCtx.http?.reachable) await writeNow(heldRepoHeaders);
+  }
+
+  // Launch Check only (paid, connected, consented): Nuclei's hand-picked GET
+  // checks for files and dev tools that should never be public. Never the free scan.
+  if (doc.origin === 'launch' && doc.sources?.url && guardPublicTarget({ type: 'url', value: doc.sources.url }, config.allowPrivateTargets).ok) {
+    const live = await launchNucleiFindings(doc.sources.url);
+    if (live === 'failed') notes.push("We couldn't finish the extra checks on your live site this time. Everything else was checked.");
+    else for (const f of live) await onFinding(f);
   }
 
   // Dedupe by stable finding id (a finding could surface from >1 source).

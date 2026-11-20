@@ -59,6 +59,22 @@ License: Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
 Used unmodified, through ESLint (MIT) and the ANTLR4 runtime (BSD-3-Clause).
 Veilguard uses its parser to tell when a Firebase rules file will not deploy.
 
+## Nuclei and nuclei-templates (live site checks, Launch Check only)
+
+Source: https://github.com/projectdiscovery/nuclei and
+https://github.com/projectdiscovery/nuclei-templates (pinned versions in `worker/Dockerfile`)
+License: MIT. The full text ships in the worker image at `vendor/licenses/nuclei-LICENSE`.
+
+```
+MIT License
+
+Copyright (c) 2025 ProjectDiscovery, Inc.
+```
+
+Used unmodified. Only the hand-picked templates listed in
+`worker/nuclei-templates.sha256` are installed and run; results are shown with
+Veilguard's own wording.
+
 ## splinter (Supabase database checks)
 
 Source: https://github.com/supabase/splinter (pinned commit in `worker/Dockerfile`)

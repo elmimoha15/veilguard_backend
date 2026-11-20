@@ -1,0 +1,16 @@
+# Nuclei templates Veilguard runs (Launch Check only), curated by hand: plain GET
+# requests for exposed files and dev tools, no payloads, no database reads.
+# Fetched at the pinned nuclei-templates tag in worker/Dockerfile and checked
+# against these SHA256s. Format: sha256  path (sha256sum -c).
+8fc24c56ee2d244ab988743c0b1cc83c083996ffd1f03d292d8aa27f78ee7760  http/exposures/backups/backup-directory-listing.yaml
+c269f281e873a7fad391eb3f1f41b054c99537101ff2efc13dd4937be984b093  http/exposures/configs/aws-credentials.yaml
+b2603cd2bf3fdb6f74a835746774894d8dc21b7cb21c9b679eaba293213a0fb0  http/exposures/configs/docker-compose-config.yaml
+c3237fd7d8caf732c23396451209d45cc9138e05632feb54afc1d056fcdd8c01  http/exposures/configs/htpasswd-detection.yaml
+8f50db4abbe5280c75970ccfdc9d76d79cfacf86b1c89bec69449743135ad89b  http/exposures/configs/vite-config.yaml
+eeaa88a701796f263e8e4c32a5d16ae3e18b2cc97d65338632e4ac8b9e49b7a8  http/exposures/files/ds-store-file.yaml
+fe9bb9e15f0d0f4f3a9c52ce90a315cc86831513799104c893efac99f1a09394  http/exposures/files/next-js-config-file.yaml
+dbeb9ec6ee2942bbf37c31c7c7e977413a7f5d773e07d71fc01dcca132d5fee4  http/exposures/files/npmrc-authtoken.yaml
+3b6572b1802ca7477678e51764b6a485dd6cef0b04fc88543f59cd41fb2bbb97  http/exposures/logs/firebase-debug-log.yaml
+a5de6ea31315143f43afc9ebdade74379f04b734018dbcf5a7031a8a7ad41b41  http/exposures/logs/npm-debug-log.yaml
+90748478aaff70e1cd33a1a12800763bc9df8f5f87bf59a57f770045b77ec6cb  http/misconfiguration/graphql/graphql-apollo-sandbox.yaml
+5104e3ce90e465dbdd3e7203acf7106e55a939121cfea969e85e867f74a42d14  http/misconfiguration/graphql/graphql-playground.yaml

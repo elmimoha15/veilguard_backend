@@ -19,6 +19,9 @@ import { getSentEmails, resetSentEmails } from '../shared/src/email.js';
 import { config } from '../shared/src/config.js';
 import { getLaunch, getRun, launchRef, type LaunchRun } from '../shared/src/launch.js';
 import { setLiveBackendResolver } from '../functions/src/launchEligibility.js';
+import { setNucleiRunner } from '../shared/src/nuclei.js';
+import { createDeepScanDoc } from '../shared/src/firestore.js';
+import { runScanJob } from '../worker/src/runScan.js';
 import { waitForTerminal, sleep } from './harness.js';
 import { authedClient, isPermissionDenied, type AuthedClientHandle } from './client.js';
 import type { RegistryApp } from '../shared/src/types.js';
@@ -346,6 +349,23 @@ describe('E: the attack, proof, public by choice, the prompt, rechecks, all clea
     r = (await post('/launch/refresh', { appId: app.id }, a.token)).body.run as LaunchRun;
     expect(r.issues.map((i) => i.title)).not.toContain('An admin route has no login check');
     expect(r.ownerDismissed).toContain('An admin route has no login check');
+  });
+
+  it('Nuclei live-site checks run in a Launch Check only, never in other scans', async () => {
+    const calls: string[] = [];
+    setNucleiRunner(async (url) => { calls.push(url); return [{ templateId: 'graphql-playground', matchedAt: `${url}/` }]; });
+    try {
+      const { a, app } = await readySupabase();
+      const first = await runAndWait(a.token, app.id, a.uid);
+      expect(calls).toEqual(['https://shop.example.com']);
+      expect(first.run.issues.map((i) => i.title)).toContain('A GraphQL playground is open on your live site');
+      // A normal deep scan with the same URL never runs it.
+      const scanId = await createDeepScanDoc(a.uid, { supabase: true, url: 'https://shop.example.com' } as never);
+      await runScanJob({ scanId });
+      expect(calls).toHaveLength(1);
+    } finally {
+      setNucleiRunner(null);
+    }
   });
 
   it('end to end on Lovable Cloud: tables from the repo migrations, the same count test, no Supabase connection', async () => {
