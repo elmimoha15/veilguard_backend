@@ -42,6 +42,15 @@ Source: https://github.com/google/osv-scanner (pinned version in `worker/Dockerf
 License: Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
 Used unmodified.
 
+## Opengrep (code pattern scanning)
+
+Source: https://github.com/opengrep/opengrep (pinned version in `worker/Dockerfile`)
+License: GNU Lesser General Public License v2.1. Copyright (C) 2019 to 2024
+Semgrep Inc., and the Opengrep contributors. The full license text ships in the
+worker image at `vendor/licenses/opengrep-LICENSE`.
+Used unmodified, run as a separate program. It runs only Veilguard's own rules
+(`veilguard-scanner/opengrep-rules`); no third party rule library is used.
+
 ## splinter (Supabase database checks)
 
 Source: https://github.com/supabase/splinter (pinned commit in `worker/Dockerfile`)

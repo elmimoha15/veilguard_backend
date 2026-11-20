@@ -39,7 +39,7 @@ export const config = {
   // Whether deep/upload scans run the external engines (gitleaks + osv-scanner).
   // ON in prod. OFF under the emulator so the test suite is DETERMINISTIC — it
   // must not pick up whatever scanner binaries happen to be on a dev box (e.g. a
-  // locally-installed semgrep) and must not depend on network (OSV.dev). Set
+  // locally-installed opengrep) and must not depend on network (OSV.dev). Set
   // ENGINES_ENABLED=1 locally to exercise them against the pinned tools.
   get enginesEnabled(): boolean {
     const val = (process.env.ENGINES_ENABLED || '').toLowerCase();

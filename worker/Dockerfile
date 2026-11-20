@@ -4,7 +4,7 @@
 # DO ship two pinned, checksum-verified security scanners (plus Supabase's
 # splinter query, see the tools stage) it merges in on deep /
 # upload scans: gitleaks (secrets + git history) and osv-scanner (dependency
-# CVEs). Both are small static Go binaries. (No python/semgrep/JVM.)
+# CVEs), plus Opengrep (code patterns, our own rules only). (No python/JVM.)
 #
 # IMPORTANT: build with the PARENT of both repos as the context, so the local
 # `veilguard-scanner` dependency is available:
@@ -60,6 +60,20 @@ RUN set -eux; \
     chmod +x /usr/local/bin/osv-scanner; \
     /usr/local/bin/gitleaks version; \
     /usr/local/bin/osv-scanner --version
+# Opengrep (LGPL-2.1), run unmodified as a separate program with ONLY our own
+# rules (veilguard-scanner/opengrep-rules). Binary + its LICENSE pinned by SHA256.
+ARG OPENGREP_VERSION=1.33.1
+ARG OPENGREP_SHA256=46e8133cc490f9f50518061590ce2f6be5a08afaeda034471c0ceda4b3899808
+ARG OPENGREP_LICENSE_SHA256=20c17d8b8c48a600800dfd14f95d5cb9ff47066a9641ddeab48dc54aec96e331
+RUN set -eux; \
+    curl -fsSL -o /usr/local/bin/opengrep \
+      "https://github.com/opengrep/opengrep/releases/download/v${OPENGREP_VERSION}/opengrep_manylinux_x86"; \
+    echo "${OPENGREP_SHA256}  /usr/local/bin/opengrep" | sha256sum -c -; \
+    chmod +x /usr/local/bin/opengrep; \
+    mkdir -p /vendor/licenses; \
+    curl -fsSL -o /vendor/licenses/opengrep-LICENSE \
+      "https://raw.githubusercontent.com/opengrep/opengrep/v${OPENGREP_VERSION}/LICENSE"; \
+    echo "${OPENGREP_LICENSE_SHA256}  /vendor/licenses/opengrep-LICENSE" | sha256sum -c -
 # Supabase splinter (PostgreSQL License): the Security Advisor's catalog checks,
 # pinned to a commit + SHA256. Only run read-only (see shared/src/splinter.ts).
 # Downloaded at build time, never committed.
@@ -88,7 +102,8 @@ COPY --from=build /veilguard-scanner /veilguard-scanner
 
 # Pinned, checksum-verified security scanners (see tools stage). The scanner
 # detects them on PATH and merges their findings on deep/upload scans.
-COPY --from=tools /usr/local/bin/gitleaks /usr/local/bin/osv-scanner /usr/local/bin/
+COPY --from=tools /usr/local/bin/gitleaks /usr/local/bin/osv-scanner /usr/local/bin/opengrep /usr/local/bin/
+COPY --from=tools /vendor/licenses ./vendor/licenses
 COPY --from=tools /vendor/splinter.sql ./vendor/splinter.sql
 ENV SPLINTER_SQL_PATH=/app/vendor/splinter.sql
 # Licenses and credits for the bundled tools and the vulnerability data shown.
