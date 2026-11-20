@@ -51,6 +51,14 @@ worker image at `vendor/licenses/opengrep-LICENSE`.
 Used unmodified, run as a separate program. It runs only Veilguard's own rules
 (`veilguard-scanner/opengrep-rules`); no third party rule library is used.
 
+## Firebase security rules linter
+
+Source: https://github.com/firebase/eslint-tools (`@firebase/eslint-plugin-security-rules`,
+pinned exactly in `veilguard-scanner/package.json`)
+License: Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
+Used unmodified, through ESLint (MIT) and the ANTLR4 runtime (BSD-3-Clause).
+Veilguard uses its parser to tell when a Firebase rules file will not deploy.
+
 ## splinter (Supabase database checks)
 
 Source: https://github.com/supabase/splinter (pinned commit in `worker/Dockerfile`)
