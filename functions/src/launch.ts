@@ -40,7 +40,8 @@ async function withUid(authHeader: string | undefined, fn: (uid: string, email?:
     return await fn(uid, email);
   } catch (e) {
     if (e instanceof AuthError) return { status: e.status, body: { error: e.message, code: e.code } };
-    throw e;
+    console.error('[launch]', e);
+    return { status: 500, body: { error: 'Something went wrong on our side. Please try again.' } };
   }
 }
 

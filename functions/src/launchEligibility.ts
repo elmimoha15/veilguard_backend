@@ -41,7 +41,9 @@ const SUPABASE_REF = /https:\/\/([a-z0-9]{20})\.supabase\.co/i;
 export async function peekRepo(uid: string, repo?: string): Promise<{ path: string; text: string }[]> {
   const blob = await getEncryptedSecret(uid, 'github');
   if (!blob) return [];
-  const secret = decryptJson<GitHubSecret>(blob);
+  let secret: GitHubSecret;
+  // A connection saved with another server's key (prod vs local) can't be read: treat it as not connected.
+  try { secret = decryptJson<GitHubSecret>(blob); } catch { return []; }
   if (secret.mock) return existsSync(secret.repoPath) ? readTexts(secret.repoPath) : [];
   const dir = join(tmpdir(), 'veilguard-peek', randomBytes(8).toString('hex'));
   mkdirSync(dir, { recursive: true });
