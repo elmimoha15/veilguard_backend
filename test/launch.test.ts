@@ -219,12 +219,23 @@ describe('B: eligibility, consent, checkout', () => {
     }
   });
 
-  it('no Supabase or Firebase: not eligible, so no checkout', async () => {
+  it('no database seen: GitHub makes it a code and live site check; without GitHub, no checkout', async () => {
     const a = await user();
     const app = await addApp(a.uid, { url: 'https://nobackend.example.com' });
-    const p = await post('/launch/prepare', { appId: app.id }, a.token);
-    expect(p.body.launch).toMatchObject({ eligible: false, ineligibleReason: 'no_backend' });
+    let p = await post('/launch/prepare', { appId: app.id }, a.token);
+    expect(p.body.launch).toMatchObject({ eligible: false, ineligibleReason: 'not_connected', backend: 'code' });
     expect((await post('/launch/checkout', { appId: app.id }, a.token)).status).toBe(409);
+    await post('/connectGitHub', { repoPath: join(FX, 'firebase-fixed') }, a.token);
+    p = await post('/launch/prepare', { appId: app.id }, a.token);
+    expect(p.body.launch).toMatchObject({ eligible: true, backend: 'code' });
+    await post('/launch/consent', { appId: app.id, ownsApp: true, authorizeTesting: true, textVersion: p.body.consentVersion }, a.token);
+    await webhook(order('order.paid', a.uid, app.id, `ord_${uniq()}`));
+    const first = await runAndWait(a.token, app.id, a.uid);
+    const scan = await getScan(first.scanId);
+    expect(scan?.sources?.supabase).toBeFalsy();
+    expect(scan?.sources?.firebase).toBeFalsy();
+    expect(first.run.proofs).toEqual([]);
+    expect(first.run.tested).toMatchObject({ database: false, code: true });
   });
 
   it('consent needs the box ticked and the current wording; checkout needs consent and never grants', async () => {

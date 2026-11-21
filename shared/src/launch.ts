@@ -29,7 +29,8 @@ import type { StrangerTable } from './stranger-access.js';
 /* Types                                                                       */
 /* -------------------------------------------------------------------------- */
 
-export type Backend = 'supabase' | 'firebase';
+/** 'code': no database seen behind the app; the check covers its code and live site. */
+export type Backend = 'supabase' | 'firebase' | 'code';
 export type IneligibleReason = 'no_backend' | 'firebase_needs_github' | 'project_mismatch' | 'not_connected' | 'unreachable';
 
 export interface LaunchEntitlement {
@@ -361,7 +362,7 @@ export async function finalizeRun(uid: string, appId: string, scanId: string, op
   // What the prompt has to fix: every open table the owner did NOT make public, plus code issues.
   const openProofs = proofs.filter((p) => p.publicByChoice !== true);
   const items: PromptItem[] = [
-    ...openProofs.map((p) => ({ key: p.key, kind: 'table' as const, title: p.sentence, table: p.table, backend: launch.backend ?? 'supabase', tableKind: p.kind })),
+    ...openProofs.map((p) => ({ key: p.key, kind: 'table' as const, title: p.sentence, table: p.table, backend: launch.backend === 'firebase' ? 'firebase' as const : 'supabase' as const, tableKind: p.kind })),
     ...(await Promise.all(issues.map(async (i) => {
       const f = docs.find((d) => d.id === i.findingId)?.finding;
       // The finding's own fix (kept in its private doc, server only).
@@ -405,7 +406,8 @@ export async function finalizeRun(uid: string, appId: string, scanId: string, op
   const blockingCode = issues.some((i) => i.severity === 'critical' || i.severity === 'high');
   const databaseTested = !!(scan.sources?.supabase || scan.sources?.firebase || (scan.sources?.supabaseRepoRef && (scan.launch?.tablesChecked ?? 0) > 0));
   // No launch report unless the database attack really ran.
-  const allClear = databaseTested && needsChoice.length === 0 && openProofs.length === 0 && !blockingCode;
+  // A code-and-site check has no database to test; the others only count once it ran.
+  const allClear = (databaseTested || launch.backend === 'code') && needsChoice.length === 0 && openProofs.length === 0 && !blockingCode;
 
   const run: LaunchRun = {
     scanId,

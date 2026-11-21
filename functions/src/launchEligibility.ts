@@ -23,7 +23,8 @@ import { guardPublicTarget } from './target-guard.js';
  *    connected GitHub repo is the proof; it must point at the same project ref.
  *  - Firebase app: a connected GitHub repo is the proof; its Firebase projectId
  *    must equal the one the live app ships.
- *  - Anything else: not eligible, with a plain reason.
+ *  - No database seen: a connected GitHub repo makes it a code and live site
+ *    check (backend 'code'); there is no database to read.
  *
  * Read-only: one look at the live page (like a free scan) and, for Firebase, a
  * shallow read of the repo in a temp folder that is always deleted.
@@ -98,5 +99,7 @@ export async function checkEligibility(uid: string, app: RegistryApp): Promise<E
     if (inRepo !== live.firebaseProject) return no('project_mismatch', 'firebase');
     return { backend: 'firebase', eligible: true, reason: null, connections: { githubRepo: repo } };
   }
-  return no('no_backend');
+  // No database behind the app: check its code and live site from the connected repo.
+  if (github && repo) return { backend: 'code', eligible: true, reason: null, connections: { githubRepo: repo } };
+  return no('not_connected', 'code');
 }
