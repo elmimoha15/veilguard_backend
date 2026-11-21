@@ -12,6 +12,7 @@ import {
   findApp,
   getLaunch,
   getRun,
+  grantLaunch,
   launchRef,
   recordConsent,
   runsLeftToday,
@@ -103,13 +104,22 @@ export async function handleConsent(body: unknown, authHeader: string | undefine
 /** POST /launch/checkout { appId, next? } — one-time Polar checkout. Only the webhook grants. */
 export async function handleCheckout(body: unknown, authHeader: string | undefined): Promise<HttpResult> {
   return withUid(authHeader, async (uid, email) => {
-    if (!config.polarConfigured || config.launchProductIds.length === 0) return { status: 503, body: { error: 'billing is not configured' } };
     const appId = appIdOf(body);
     if (!appId) return { status: 400, body: { error: 'appId is required' } };
     const l = await getLaunch(uid, appId);
     if (!l?.eligible) return { status: 409, body: { error: 'We need to confirm we can test this app first.' } };
     if (!l.consentId) return { status: 409, body: { error: 'Please confirm you own the app first.' } };
     if (l.entitlement?.status === 'active') return { status: 409, body: { error: 'This app already has a Launch Check.' } };
+    // Comp (owner/testing) accounts: the same verified-email allowlist that gives
+    // free Guard also grants the Launch Check, with no checkout. Rule 1 (consent,
+    // connection, eligibility) still applies on every run.
+    if (email && config.compGuardEmails.includes(email.toLowerCase())) {
+      const app = await findApp(uid, appId);
+      if (!app) return { status: 404, body: { error: 'not found' } };
+      await grantLaunch(uid, app, { source: 'comp' });
+      return { status: 200, body: { granted: true } };
+    }
+    if (!config.polarConfigured || config.launchProductIds.length === 0) return { status: 503, body: { error: 'billing is not configured' } };
     const next = safeNext((body as { next?: unknown })?.next ?? `/launch?app=${encodeURIComponent(appId)}`);
     const successUrl = `${config.frontendUrl}/billing/success?next=${encodeURIComponent(next)}`;
     try {

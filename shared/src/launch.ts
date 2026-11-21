@@ -34,7 +34,7 @@ export type IneligibleReason = 'no_backend' | 'firebase_needs_github' | 'project
 
 export interface LaunchEntitlement {
   status: 'active' | 'refunded';
-  source: 'polar' | 'manual';
+  source: 'polar' | 'manual' | 'comp';
   orderId?: string;
   purchasedAt: string;
   /** "Check my fix" reruns are included until this moment. */

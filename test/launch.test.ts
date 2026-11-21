@@ -193,6 +193,32 @@ describe('B: eligibility, consent, checkout', () => {
     expect(p.body.launch.connections.supabaseRef).toBeUndefined();
   });
 
+  it('an owner/testing email on the comp list gets the Launch Check with no checkout; others still pay', async () => {
+    const email = `launch-comp-${uniq()}@test.dev`;
+    const a = await authedClient(email, 'password123', 'free');
+    handles.push(a);
+    await post('/me', {}, a.token);
+    const app = await addApp(a.uid);
+    await post('/connectSupabase', { policiesPath: liveFixture('supabase-vulnerable'), projectRef: REF }, a.token);
+    const prep = await post('/launch/prepare', { appId: app.id }, a.token);
+    process.env.COMP_GUARD_EMAILS = `someone@test.dev, ${email.toUpperCase()}`;
+    try {
+      // Consent is still required first.
+      expect((await post('/launch/checkout', { appId: app.id }, a.token)).status).toBe(409);
+      await post('/launch/consent', { appId: app.id, ownsApp: true, authorizeTesting: true, textVersion: prep.body.consentVersion }, a.token);
+      const c = await post('/launch/checkout', { appId: app.id }, a.token);
+      expect(c.body).toEqual({ granted: true });
+      expect((await getLaunch(a.uid, app.id))!.entitlement).toMatchObject({ status: 'active', source: 'comp' });
+      // Anyone else still goes through checkout.
+      const other = await readySupabase({ pay: false });
+      const oc = await post('/launch/checkout', { appId: other.app.id }, other.a.token);
+      expect(oc.body.granted).toBeUndefined();
+      expect(oc.body.url).toBeTruthy();
+    } finally {
+      delete process.env.COMP_GUARD_EMAILS;
+    }
+  });
+
   it('no Supabase or Firebase: not eligible, so no checkout', async () => {
     const a = await user();
     const app = await addApp(a.uid, { url: 'https://nobackend.example.com' });
