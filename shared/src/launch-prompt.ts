@@ -13,7 +13,7 @@ import type { AttackData } from './launch.js';
 
 export type PromptItem =
   | { key: string; kind: 'table'; title: string; table: string; backend: 'supabase' | 'firebase'; tableKind: 'table' | 'collection' }
-  | { key: string; kind: 'code'; title: string; ruleId: string; where?: string; whyItMatters?: string };
+  | { key: string; kind: 'code'; title: string; ruleId: string; where?: string; whyItMatters?: string; fix?: string };
 
 /** Onboarding "built with" labels (and slugs) → how we name the tool. */
 const TOOLS: Record<string, string> = {
@@ -64,7 +64,9 @@ function instruction(item: PromptItem, tool: string): string {
     return `${item.title}.${where} Remove this key from any code that runs in the browser or is saved in the project. Move the code that needs it into a server side function that reads the key from a server secret. Do not write any key into the code; I will add the new key myself.`;
   }
   const why = item.whyItMatters ? ` ${item.whyItMatters.replace(/[—–]/g, ',')}` : '';
-  return `${item.title}.${where}${why} Fix the cause with the smallest change possible.`;
+  // The finding's own fix when it has one (written in our words per check), else a general ask.
+  const fix = item.fix?.trim() ? ` ${item.fix.trim().replace(/\s*[—–]\s*/g, ', ')}` : ' Fix the cause with the smallest change possible.';
+  return `${item.title}.${where}${why}${fix}`;
 }
 
 const isSecretRule = (ruleId: string) => /^SECRETS_|PUBLIC_SECRET|COMMITTED_ENV|SERVICE_ROLE/i.test(ruleId);

@@ -138,6 +138,13 @@ describe('The ONE prompt', () => {
     expect(draftLaunchPrompt(items, 'cursor')).toMatch(/new SQL migration file/);
     expect(draftLaunchPrompt(items, 'lovable')).toMatch(/applied to my Supabase project/);
   });
+  it('a code issue uses its own fix when it has one, else a general ask', () => {
+    const withFix = draftLaunchPrompt([{ key: 'code:n', kind: 'code', title: 'Your .npmrc file is public and holds an npm token', ruleId: 'NUCLEI_NPMRC_AUTHTOKEN', fix: 'Remove this file from the folder your site is served from — then revoke the npm token.' }], 'lovable');
+    expect(withFix).toContain('Remove this file from the folder your site is served from, then revoke the npm token.');
+    expect(withFix).not.toMatch(/smallest change possible/);
+    expect(withFix).not.toMatch(/[—–]/);
+    expect(draftLaunchPrompt([{ key: 'code:x', kind: 'code', title: 'Something odd', ruleId: 'X' }], 'lovable')).toMatch(/smallest change possible/);
+  });
   it('rejects a rewrite that drops a rule or a table, or adds dashes', () => {
     expect(keepsTheRules('Fix orders.', items)).toBe(false);
     expect(keepsTheRules('Change nothing else. Keep every existing feature working. orders — done', items)).toBe(false);

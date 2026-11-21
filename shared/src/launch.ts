@@ -15,7 +15,7 @@
  * an app is "secure"/"safe"; it says what was tested and when.
  */
 import { createHash } from 'node:crypto';
-import { getDb, getScan, getUser, getConnectionMeta, hasConnection, listFindingDocs, type PublicFinding } from './firestore.js';
+import { getDb, getScan, getUser, getConnectionMeta, hasConnection, listFindingDocs, readPrivateFix, type PublicFinding } from './firestore.js';
 import { isGoodToHave } from './goodToHave.js';
 import { fpKey } from './fpkey.js';
 import { config } from './config.js';
@@ -362,7 +362,12 @@ export async function finalizeRun(uid: string, appId: string, scanId: string, op
   const openProofs = proofs.filter((p) => p.publicByChoice !== true);
   const items: PromptItem[] = [
     ...openProofs.map((p) => ({ key: p.key, kind: 'table' as const, title: p.sentence, table: p.table, backend: launch.backend ?? 'supabase', tableKind: p.kind })),
-    ...issues.map((i) => ({ key: i.key, kind: 'code' as const, title: i.title, ruleId: docs.find((d) => d.id === i.findingId)?.finding.ruleId ?? '', where: i.where, whyItMatters: i.whyItMatters })),
+    ...(await Promise.all(issues.map(async (i) => {
+      const f = docs.find((d) => d.id === i.findingId)?.finding;
+      // The finding's own fix (kept in its private doc, server only).
+      const fix = (await readPrivateFix(scanId, i.findingId).catch(() => null))?.fix;
+      return { key: i.key, kind: 'code' as const, title: i.title, ruleId: f?.ruleId ?? '', where: i.where, whyItMatters: i.whyItMatters, ...(fix ? { fix } : {}) };
+    }))),
   ];
   const manualSteps = manualStepsFor(items);
   const tool = launch.tool ?? 'other';
