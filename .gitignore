@@ -18,3 +18,4 @@ secrets/
 
 # Local email-preview / scratch output
 tmp/
+.env.before-live-key

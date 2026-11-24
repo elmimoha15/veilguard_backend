@@ -237,16 +237,16 @@ export function createApiApp() {
 
   // Real connections (OAuth): begin flow + provider callbacks.
   app.post('/connect/begin', async (req: Request, res: Response) => {
-    const r = await handleConnectBegin(req.body, req.headers.authorization);
+    const r = await handleConnectBegin(req.body, req.headers.authorization, req.headers.origin);
     res.status(r.status).json(r.body);
   });
   app.get('/connect/github/callback', async (req: Request, res: Response) => {
-    const { query } = await handleGitHubCallback(req.query as Record<string, unknown>);
-    res.type('html').send(renderOAuthResult(query));
+    const { query, returnTo } = await handleGitHubCallback(req.query as Record<string, unknown>);
+    res.type('html').send(renderOAuthResult(query, returnTo));
   });
   app.get('/connect/supabase/callback', async (req: Request, res: Response) => {
-    const { query } = await handleSupabaseCallback(req.query as Record<string, unknown>);
-    res.type('html').send(renderOAuthResult(query));
+    const { query, returnTo } = await handleSupabaseCallback(req.query as Record<string, unknown>);
+    res.type('html').send(renderOAuthResult(query, returnTo));
   });
 
   return app;

@@ -422,7 +422,7 @@ export async function deleteConnection(uid: string, provider: Provider): Promise
 /* default firestore.rules DENY to every client. Maps a short-lived random      */
 /* state → the uid that started the flow, so the callback can't be forged.      */
 /* -------------------------------------------------------------------------- */
-export interface OAuthState { uid: string; provider: string; createdAt: string; codeVerifier?: string }
+export interface OAuthState { uid: string; provider: string; createdAt: string; codeVerifier?: string; returnTo?: string }
 
 export async function setOAuthState(state: string, data: OAuthState): Promise<void> {
   await getDb().collection('oauthStates').doc(state).set(data);

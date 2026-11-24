@@ -23,11 +23,25 @@ function supabaseRedirectUri(): string {
  * in a FULL WINDOW (no opener) it falls back to redirecting to the app's
  * /settings so the flow still completes gracefully.
  */
-export function renderOAuthResult(query: string): string {
+/**
+ * The app origin a connect flow may return to: the configured frontend, or the
+ * local dev app. The live API and a local API share one Firestore, so a flow
+ * started on localhost can finish on the live callback and still land back home.
+ */
+export function allowedReturn(origin: string | undefined): string | undefined {
+  if (!origin) return undefined;
+  let o: string;
+  try { o = new URL(origin).origin; } catch { return undefined; }
+  let fe = '';
+  try { fe = new URL(config.frontendUrl).origin; } catch { /* none */ }
+  return o === fe || o === 'http://localhost:3000' ? o : undefined;
+}
+
+export function renderOAuthResult(query: string, returnTo?: string): string {
   const params = new URLSearchParams(query);
   const connected = params.get('connected') || '';
   const error = params.get('error') || '';
-  const frontend = config.frontendUrl;
+  const frontend = allowedReturn(returnTo) ?? config.frontendUrl;
   let origin = frontend;
   try { origin = new URL(frontend).origin; } catch { /* keep as-is */ }
   const payload = JSON.stringify({ source: 'veilguard-oauth', connected, error });
@@ -61,7 +75,7 @@ export function renderOAuthResult(query: string): string {
  * state bound to the caller's uid and returns the provider's authorize URL for
  * the browser to redirect to. Only GitHub is wired for real so far.
  */
-export async function handleConnectBegin(rawBody: unknown, authHeader: string | undefined): Promise<HttpResult> {
+export async function handleConnectBegin(rawBody: unknown, authHeader: string | undefined, origin?: string): Promise<HttpResult> {
   let uid: string;
   try {
     uid = (await requireAuth(authHeader)).uid;
@@ -74,13 +88,14 @@ export async function handleConnectBegin(rawBody: unknown, authHeader: string | 
   // we can test the app. Deep scans and fixes stay paid-gated where they run.
 
   const provider = (rawBody as { provider?: string })?.provider;
+  const returnTo = allowedReturn(origin);
 
   if (provider === 'github') {
     if (!config.githubConfigured) {
       return { status: 501, body: { error: 'GitHub connection is not configured on the server (.env)' } };
     }
     const state = randomUUID();
-    await setOAuthState(state, { uid, provider, createdAt: new Date().toISOString() });
+    await setOAuthState(state, { uid, provider, createdAt: new Date().toISOString(), ...(returnTo ? { returnTo } : {}) });
     // Tolerate a slug pasted as a full URL (…/settings/apps/<slug>): take the
     // last non-empty path segment.
     const slug = config.githubAppSlug.split(/[?#]/)[0]!.split('/').filter(Boolean).pop() ?? '';
@@ -98,7 +113,7 @@ export async function handleConnectBegin(rawBody: unknown, authHeader: string | 
     }
     const state = randomUUID();
     const { verifier, challenge } = newPkce();
-    await setOAuthState(state, { uid, provider, createdAt: new Date().toISOString(), codeVerifier: verifier });
+    await setOAuthState(state, { uid, provider, createdAt: new Date().toISOString(), codeVerifier: verifier, ...(returnTo ? { returnTo } : {}) });
     const redirectUrl = authorizeUrl(state, supabaseRedirectUri(), challenge);
     // scopes echoed for the UI (read-only posture); mock flag lets the UI decide
     // whether to redirect to Supabase (real) or auto-complete locally (tests).
@@ -114,14 +129,16 @@ export async function handleConnectBegin(rawBody: unknown, authHeader: string | 
  * credential (installation id only — tokens are minted per scan), then bounces
  * the browser back to the frontend. Returns the URL to redirect to.
  */
-export async function handleGitHubCallback(query: Record<string, unknown>): Promise<{ query: string }> {
-  const back = (q: string) => ({ query: q });
+export async function handleGitHubCallback(query: Record<string, unknown>): Promise<{ query: string; returnTo?: string }> {
+  let returnTo: string | undefined;
+  const back = (q: string) => ({ query: q, returnTo });
 
   const state = typeof query.state === 'string' ? query.state : '';
   const installationId = Number(query.installation_id);
   if (!state) return back('error=missing_state');
 
   const st = await consumeOAuthState(state);
+  returnTo = st?.returnTo;
   if (!st || st.provider !== 'github') return back('error=bad_state');
   if (Date.now() - Date.parse(st.createdAt) > STATE_TTL_MS) return back('error=expired');
   if (!Number.isFinite(installationId)) return back('error=no_installation');
@@ -164,8 +181,9 @@ export async function handleGitHubCallback(query: Record<string, unknown>): Prom
  * in users/{uid}.connections. Returns the query string to bounce the browser
  * back with (each route decides the base URL).
  */
-export async function handleSupabaseCallback(query: Record<string, unknown>): Promise<{ query: string }> {
-  const back = (q: string) => ({ query: q });
+export async function handleSupabaseCallback(query: Record<string, unknown>): Promise<{ query: string; returnTo?: string }> {
+  let returnTo: string | undefined;
+  const back = (q: string) => ({ query: q, returnTo });
 
   const state = typeof query.state === 'string' ? query.state : '';
   const code = typeof query.code === 'string' ? query.code : '';
@@ -174,6 +192,7 @@ export async function handleSupabaseCallback(query: Record<string, unknown>): Pr
   if (!state) return back('error=missing_state');
 
   const st = await consumeOAuthState(state);
+  returnTo = st?.returnTo;
   if (!st || st.provider !== 'supabase') return back('error=bad_state');
   if (Date.now() - Date.parse(st.createdAt) > STATE_TTL_MS) return back('error=expired');
   if (!code) return back('error=no_code');
